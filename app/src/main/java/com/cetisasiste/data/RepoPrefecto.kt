@@ -11,7 +11,12 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
-data class Personal(val id: String, val nombre: String, val correo: String, val rol: String)
+data class Personal(
+    val id: String,
+    val nombre: String,
+    val correo: String,
+    val rol: String
+)
 
 data class Registro(
     val nombre: String,
@@ -60,6 +65,7 @@ object SesionPrefecto {
     var tipoRegistro: String = RepoPrefecto.ENTRADA
     var resultado: ResultadoAcceso? = null
 
+    /* Periodo escola*/
     var periodoId: String = ""
 }
 
@@ -67,6 +73,9 @@ object RepoPrefecto {
     private val db get() = FirebaseFirestore.getInstance()
     const val ENTRADA = "entrada"
     const val SALIDA = "salida"
+
+    const val DENTRO = "Dentro"
+    const val FUERA = "Fuera"
 
     fun periodoPorFecha(): String {
         val c = Calendar.getInstance()
@@ -108,7 +117,7 @@ object RepoPrefecto {
             .addOnFailureListener { error(it.localizedMessage ?: "Error de red") }
     }
 
-    //  registrar entrada o salida
+    // ---------- registrar entrada / salida ----------
     private fun buscarAlumno(
         codigo: String,
         cb: (DocumentSnapshot?) -> Unit,
@@ -126,23 +135,31 @@ object RepoPrefecto {
             .addOnFailureListener { fallo(it.localizedMessage ?: "Error de red") }
     }
 
+    private fun paseVigente(d: DocumentSnapshot): Boolean {
+        val p = d.get("paseSalida") as? Map<*, *> ?: return false
+        return p["estado"] == "autorizado" && esHoy(p["fecha"] as? Timestamp)
+    }
+
+    /*
+      cb(autorizada, conPase): conPase = true si se usa el pase de Enfermería (se gasta al salir).
+      Si no hay pase, vale una salida de grupo de hoy (periodos/{p}/salidasDeGrupo).
+     */
     private fun salidaAutorizada(
         d: DocumentSnapshot,
         periodo: String,
         grupoId: String,
-        cb: (Boolean) -> Unit,
+        cb: (Boolean, Boolean) -> Unit,
         fallo: (String) -> Unit
     ) {
-        fun deHoy(s: DocumentSnapshot) =
-            esHoy(s.getTimestamp("fecha") ?: s.getTimestamp("creadoEn"))
+        if (paseVigente(d)) return cb(true, true)
 
         db.collection("periodos").document(periodo).collection("salidasDeGrupo")
             .whereEqualTo("grupoId", grupoId).get()
             .addOnSuccessListener { grupo ->
-                if (grupo.documents.any(::deHoy)) return@addOnSuccessListener cb(true)
-                d.reference.collection("estatus").whereEqualTo("tipo", "pase_salud").get()
-                    .addOnSuccessListener { pases -> cb(pases.documents.any(::deHoy)) }
-                    .addOnFailureListener { fallo(it.localizedMessage ?: "Error de red") }
+                cb(
+                    grupo.documents.any { esHoy(it.getTimestamp("fecha") ?: it.getTimestamp("creadoEn")) },
+                    false
+                )
             }
             .addOnFailureListener { fallo(it.localizedMessage ?: "Error de red") }
     }
@@ -185,7 +202,7 @@ object RepoPrefecto {
             val ahora = Date()
             val etiqueta = if (tipo == SALIDA) "Salida" else "Entrada"
 
-            // El periodo sale del grupo
+            // El periodo sale del grupo ("2026-2027-1_102" -> "2026-2027-1")
             val periodo = if (grupoId.contains("_")) {
                 grupoId.substringBefore("_").also { SesionPrefecto.periodoId = it }
             } else periodo()
@@ -218,18 +235,33 @@ object RepoPrefecto {
                 )
             }
 
-            fun registrar() {
+            fun registrar(usaPase: Boolean = false) {
                 registrosDe(periodo).add(registro(true, null))
                     .addOnSuccessListener {
+                        // Dónde está el alumno ahora (tus reglas dejan al prefecto cambiar solo estos campos)
+                        val cambios = mutableMapOf<String, Any>(
+                            "ubicacion" to (if (tipo == SALIDA) FUERA else DENTRO),
+                            "actualizadoEn" to FieldValue.serverTimestamp()
+                        )
+                        // El pase de Enfermería sirve para una sola salida
+                        if (usaPase) {
+                            cambios["paseSalida.estado"] = "utilizado"
+                            cambios["paseSalida.usadoEn"] = FieldValue.serverTimestamp()
+                            cambios["paseSalida.usadoPor"] = uid
+                        }
+                        d.reference.update(cambios)
+                            .addOnFailureListener { Log.e("Registro", "Ubicación sin actualizar: ${it.message}") }
+
                         val hora = SimpleDateFormat("h:mm a", Locale("es", "MX")).format(ahora)
+                        // Se crea el aviso en la app del padre; servidor.js lo manda también por correo
                         avisarPadres(
-                            d, tipo, "$etiqueta registrada",
-                            "$nombre ${if (tipo == SALIDA) "salió" else "entró"} del plantel a las $hora."
+                            d, tipo, "$etiqueta registrada: $nombre",
+                            "$nombre ${if (tipo == SALIDA) "salió del plantel" else "entró al plantel"} a las $hora."
                         )
                         ok(
                             ResultadoAcceso(
                                 true, tipo, nombre, grupo, noControl, ahora, null, null,
-                                "$etiqueta registrada. Se avisó a su familia."
+                                "$etiqueta registrada. Se avisará a su familia por correo."
                             )
                         )
                     }
@@ -249,8 +281,8 @@ object RepoPrefecto {
             }
 
             if (tipo == SALIDA) {
-                salidaAutorizada(d, periodo, grupoId, { autorizada ->
-                    if (autorizada) registrar()
+                salidaAutorizada(d, periodo, grupoId, { autorizada, conPase ->
+                    if (autorizada) registrar(conPase)
                     else bloquear(
                         "Salida sin autorización",
                         "No hay salida de grupo ni pase de salud de hoy. Debe autorizarlo su profesor o Enfermería."
@@ -262,14 +294,14 @@ object RepoPrefecto {
         }, error)
     }
 
-    /* Entradas y salidas de hoy (de todos los prefectos) */
-    fun registrosHoy(cb: (List<Registro>) -> Unit) {
+    /* Entradas y salidas de hoy */
+    fun registrosHoy(max: Int = 5, cb: (List<Registro>) -> Unit) {
         registrosDe(periodo())
             .whereGreaterThanOrEqualTo("fecha", Timestamp(inicioDeHoy()))
             .orderBy("fecha", Query.Direction.DESCENDING)
             .limit(30).get()
             .addOnSuccessListener { s ->
-                cb(s.documents.filter { it.getBoolean("permitido") != false }.map {
+                cb(s.documents.filter { it.getBoolean("permitido") != false }.take(max).map {
                     Registro(
                         it.getString("nombre").orEmpty(),
                         it.getString("grupo").orEmpty(),
@@ -301,25 +333,49 @@ object RepoPrefecto {
             .addOnFailureListener { Log.e("Registro", "alertasHoy: ${it.message}"); cb(emptyList()) }
     }
 
-    /* Salidas de grupo de hoy */
+    /* Salidas autorizadas de hoy*/
     fun salidasAutorizadas(cb: (List<SalidaAutorizada>) -> Unit) {
+        val todas = mutableListOf<SalidaAutorizada>()
+        var pendientes = 2
+        fun listo() {
+            pendientes--
+            if (pendientes == 0) cb(todas.sortedByDescending { it.fecha })
+        }
+
         db.collection("periodos").document(periodo()).collection("salidasDeGrupo").limit(50).get()
             .addOnSuccessListener { s ->
-                cb(s.documents
+                s.documents
                     .filter { esHoy(it.getTimestamp("fecha") ?: it.getTimestamp("creadoEn")) }
-                    .map {
+                    .mapTo(todas) {
                         SalidaAutorizada(
                             "Salida de grupo",
                             it.getString("grupoId").orEmpty(),
                             it.getString("motivo").orEmpty(),
                             (it.getTimestamp("fecha") ?: it.getTimestamp("creadoEn"))?.toDate() ?: Date()
                         )
-                    }.sortedByDescending { it.fecha })
+                    }
             }
-            .addOnFailureListener { Log.e("Registro", "salidas: ${it.message}"); cb(emptyList()) }
+            .addOnFailureListener { Log.e("Registro", "salidas de grupo: ${it.message}") }
+            .addOnCompleteListener { listo() }
+
+        db.collection("alumnos").whereEqualTo("paseSalida.estado", "autorizado").limit(50).get()
+            .addOnSuccessListener { s ->
+                s.documents
+                    .filter { paseVigente(it) }
+                    .mapTo(todas) { a ->
+                        val p = a.get("paseSalida") as? Map<*, *>
+                        SalidaAutorizada(
+                            a.getString("nombre").orEmpty(),
+                            a.getString("grupoId") ?: a.getString("grupo").orEmpty(),
+                            "Salud: ${p?.get("motivo") ?: ""}",
+                            (p?.get("fecha") as? Timestamp)?.toDate() ?: Date()
+                        )
+                    }
+            }
+            .addOnFailureListener { Log.e("Registro", "pases de salud: ${it.message}") }
+            .addOnCompleteListener { listo() }
     }
 
-    /* Todos los grupos con su turno y la clase que llevan en este momento */
     @Suppress("UNCHECKED_CAST")
     fun gruposConClase(cb: (List<GrupoTurno>) -> Unit) {
         val ahora = Calendar.getInstance()
@@ -346,7 +402,6 @@ object RepoPrefecto {
             .addOnFailureListener { cb(emptyList()) }
     }
 
-    /** Obtiene las alertas (registros con permitido == false) que no han sido atendidas */
     fun alertasPendientes(cb: (List<AlertaPrefecto>) -> Unit) {
         registrosDe(periodo()).whereEqualTo("permitido", false).get()
             .addOnSuccessListener { s ->
@@ -365,10 +420,15 @@ object RepoPrefecto {
             .addOnFailureListener { Log.e("RepoPrefecto", "alertasPendientes: ${it.message}"); cb(emptyList()) }
     }
 
-    /** Marca una alerta como atendida por el prefecto */
     fun marcarAtendida(id: String, listo: () -> Unit, error: (String) -> Unit) {
         registrosDe(periodo()).document(id)
-            .update("atendida", true)
+            .update(
+                mapOf(
+                    "atendida" to true,
+                    "atendidaPor" to Repo.auth.currentUser?.uid.orEmpty(),
+                    "atendidaEn" to FieldValue.serverTimestamp()
+                )
+            )
             .addOnSuccessListener { listo() }
             .addOnFailureListener { error(it.localizedMessage ?: "No se pudo marcar como atendida") }
     }

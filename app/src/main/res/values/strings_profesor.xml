@@ -23,10 +23,10 @@
     <string name="profesor_salida_hecha">El grupo salió hoy a las %1$s (autorizó %2$s).</string>
 
     <!-- Perfil del alumno -->
-    <string name="profesor_titulo_alumno">Perfil del alumno</string>
+    <string name="profesor_titulo_alumno">Perfil del profesor</string>
     <string name="profesor_opcion_cambiar_estatus">Cambiar estatus</string>
     <string name="profesor_seccion_estatus">Estatus registrados</string>
-    <string name="profesor_estatus_vacio">Este alumno no tiene estatus registrados.</string>
+    <string name="profesor_estatus_vacio">Este profesor no tiene estatus registrados.</string>
 
     <!-- Cambiar estatus -->
     <string name="profesor_titulo_cambiar_estatus">Cambiar estatus</string>

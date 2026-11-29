@@ -115,4 +115,30 @@
     <string name="vacio_clases">No hay clases registradas para este día.</string>
     <string name="alumno_clase_ultima">Última clase del turno</string>
     <string name="ver_mas">Ver más</string>
+    <string name="padre_reg_titulo">Crear cuenta</string>
+    <string name="padre_reg_intro">Para padres y tutores. Vincula tu cuenta con tu hijo o hija usando su número de control y el código que te dio Control Escolar.</string>
+    <string name="padre_reg_nombre">Tu nombre completo</string>
+    <string name="padre_reg_correo">Correo electrónico</string>
+    <string name="padre_reg_telefono">Teléfono (opcional)</string>
+    <string name="padre_reg_contrasena">Contraseña (mínimo 8 caracteres)</string>
+    <string name="padre_reg_confirmar">Confirmar contraseña</string>
+    <string name="padre_reg_no_control">No. de control del alumno</string>
+    <string name="padre_reg_codigo">Código de vinculación</string>
+    <string name="padre_reg_codigo_ayuda">Si no tienes el código, pídelo en Control Escolar.</string>
+    <string name="padre_reg_crear">Crear cuenta</string>
+
+    <!-- Enlace en el login -->
+    <string name="padre_login_crear_cuenta">¿Eres padre o tutor? Crea tu cuenta</string>
+
+    <!-- Perfil del padre: etiquetas que aclaran de quién es cada dato -->
+    <string name="padre_campo_no_control">No. de control del alumno</string>
+    <string name="padre_campo_grupo">Grupo del alumno</string>
+    <string name="padre_campo_correo">Tu correo</string>
+
+    <string name="calendario_titulo">Calendario escolar</string>
+    <string name="calendario_vacio">No hay eventos próximos en el calendario.</string>
+    <string name="calendario_mes_anterior">Mes anterior</string>
+    <string name="calendario_mes_siguiente">Mes siguiente</string>
+
+
 </resources>

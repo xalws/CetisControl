@@ -193,6 +193,14 @@
                 android:textAllCaps="false"
                 android:textColor="@color/cetis_text_on_brand" />
         </LinearLayout>
+        <TextView
+            android:id="@+id/txt_crear_cuenta"
+            style="@style/Cetis.Texto.Enlace"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:padding="@dimen/cetis_space_12"
+            android:text="@string/padre_login_crear_cuenta" />
 
         <Space
             android:layout_width="match_parent"
@@ -208,5 +216,6 @@
             android:contentDescription="@string/school_logo_description"
             android:scaleType="centerCrop"
             android:src="@drawable/logo_cetis61" />
+
     </LinearLayout>
 </ScrollView>
