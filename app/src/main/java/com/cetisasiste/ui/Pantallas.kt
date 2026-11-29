@@ -10,8 +10,10 @@ import android.widget.TextView
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
 import com.cetisasiste.R
+import com.cetisasiste.data.Anuncio
 import com.cetisasiste.data.Notificacion
 import com.cetisasiste.data.Repo
+import com.cetisasiste.data.RepoCalendario
 import com.cetisasiste.data.Sesion
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -53,6 +55,7 @@ class NotificacionesFragment : Fragment(R.layout.comun_notificaciones) {
         val vacio = v.findViewById<TextView>(R.id.txt_vacio_hoy)
         val tituloAnt = v.findViewById<TextView>(R.id.txt_anteriores)
         var actuales = emptyList<Notificacion>()
+        var recargar: () -> Unit = {}
 
         fun pintar(n: Notificacion, padre: LinearLayout, conFecha: Boolean) {
             val item = LayoutInflater.from(requireContext())
@@ -64,12 +67,14 @@ class NotificacionesFragment : Fragment(R.layout.comun_notificaciones) {
             item.findViewById<View>(R.id.img_sin_leer).visibility =
                 if (n.leida) View.GONE else View.VISIBLE
             item.findViewById<ImageView>(R.id.img_icono).setImageResource(R.drawable.ic_log_in)
+            item.setOnClickListener { dialogoNotificacion(n) { recargar() } }
             padre.addView(item)
         }
 
         fun cargar() {
-            Repo.notificaciones(a.id) { lista ->
+            Repo.notificaciones(a.id) { todas ->
                 if (!isAdded) return@notificaciones
+                val lista = todas.sinCerradas(requireContext())
                 actuales = lista
                 listaHoy.removeAllViews(); listaAnt.removeAllViews()
                 val (nuevas, leidas) = lista.partition { !it.leida }
@@ -84,6 +89,7 @@ class NotificacionesFragment : Fragment(R.layout.comun_notificaciones) {
             val ids = actuales.filter { !it.leida }.map { it.id }
             if (ids.isNotEmpty()) Repo.marcarLeidas(ids) { if (isAdded) cargar() }
         }
+        recargar = ::cargar
         cargar()
     }
 }
@@ -159,7 +165,14 @@ class BoletinFragment : Fragment(R.layout.alumno_boletin) {
     override fun onViewCreated(v: View, s: Bundle?) {
         conectarBarra(v)
         val adapter = AnuncioAdapter(requireContext())
-        v.findViewById<ListView>(R.id.lista_anuncios).adapter = adapter
-        Repo.anuncios { if (isAdded) adapter.set(it) }
+        val lista = v.findViewById<ListView>(R.id.lista_anuncios)
+        lista.adapter = adapter
+        var todos = emptyList<Anuncio>()
+        fun mostrar() = adapter.set(todos.sinCerrados(requireContext()))
+        lista.setOnItemClickListener { _, _, i, _ ->
+            dialogoAnuncio(adapter.getItem(i)) { mostrar() }
+        }
+        // Anuncios + fechas del calendario que empiezan en una semana o menos
+        RepoCalendario.anunciosAlumno { if (isAdded) { todos = it; mostrar() } }
     }
 }

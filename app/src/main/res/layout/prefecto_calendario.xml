@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    style="@style/Cetis.Pantalla">
+
+    <LinearLayout style="@style/Cetis.Pantalla.Columna">
+
+        <FrameLayout style="@style/Cetis.BarraSuperior">
+
+            <ImageView style="@style/Cetis.BarraSuperior.Adorno" />
+
+            <LinearLayout style="@style/Cetis.BarraSuperior.Fila">
+
+                <ImageButton
+                    android:id="@+id/btn_menu"
+                    style="@style/Cetis.BarraSuperior.Menu" />
+
+                <TextView
+                    android:id="@+id/txt_titulo"
+                    style="@style/Cetis.BarraSuperior.Titulo"
+                    android:text="@string/calendario_titulo" />
+            </LinearLayout>
+        </FrameLayout>
+
+        <ScrollView style="@style/Cetis.Pantalla.Scroll">
+
+            <LinearLayout style="@style/Cetis.Pantalla.Contenido">
+
+                <!-- Mes: ‹ noviembre 2026 › -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/cetis_space_16"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/btn_mes_anterior"
+                        style="@style/Cetis.Texto.Cuerpo"
+                        android:layout_width="48dp"
+                        android:layout_height="48dp"
+                        android:contentDescription="@string/calendario_mes_anterior"
+                        android:gravity="center"
+                        android:text="‹"
+                        android:textSize="28sp" />
+
+                    <TextView
+                        android:id="@+id/txt_mes"
+                        style="@style/Cetis.Texto.Cuerpo"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:gravity="center"
+                        android:textStyle="bold"
+                        tools:text="Noviembre 2026" />
+
+                    <TextView
+                        android:id="@+id/btn_mes_siguiente"
+                        style="@style/Cetis.Texto.Cuerpo"
+                        android:layout_width="48dp"
+                        android:layout_height="48dp"
+                        android:contentDescription="@string/calendario_mes_siguiente"
+                        android:gravity="center"
+                        android:text="›"
+                        android:textSize="28sp" />
+                </LinearLayout>
+
+                <!-- Cuadrícula: la arma el fragmento -->
+                <LinearLayout
+                    android:id="@+id/cuadricula"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/cetis_space_8"
+                    android:background="@drawable/shape_tarjeta"
+                    android:orientation="vertical"
+                    android:padding="@dimen/cetis_space_8" />
+
+                <TextView
+                    android:id="@+id/txt_resumen"
+                    style="@style/Cetis.Texto.Cuerpo"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/cetis_space_16"
+                    android:textStyle="bold"
+                    tools:text="0 eventos próximos" />
+
+                <LinearLayout
+                    android:id="@+id/lista_eventos"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/cetis_space_8"
+                    android:orientation="vertical" />
+
+                <TextView
+                    android:id="@+id/txt_vacio"
+                    style="@style/Cetis.Texto.Vacio"
+                    android:text="@string/calendario_vacio"
+                    android:visibility="gone"
+                    tools:visibility="visible" />
+            </LinearLayout>
+        </ScrollView>
+    </LinearLayout>
+</FrameLayout>

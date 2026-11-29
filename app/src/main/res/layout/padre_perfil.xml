@@ -76,7 +76,7 @@
 
                         <TextView
                             style="@style/Cetis.Campo.Etiqueta.Renglon"
-                            android:text="@string/field_no_control" />
+                            android:text="@string/padre_campo_no_control" />
 
                         <TextView
                             android:id="@+id/txt_no_control"
@@ -88,7 +88,7 @@
 
                         <TextView
                             style="@style/Cetis.Campo.Etiqueta.Renglon"
-                            android:text="@string/field_grupo" />
+                            android:text="@string/padre_campo_grupo" />
 
                         <TextView
                             android:id="@+id/txt_grupo"
@@ -100,7 +100,7 @@
 
                         <TextView
                             style="@style/Cetis.Campo.Etiqueta.Renglon"
-                            android:text="@string/field_correo" />
+                            android:text="@string/padre_campo_correo" />
 
                         <TextView
                             android:id="@+id/txt_correo"

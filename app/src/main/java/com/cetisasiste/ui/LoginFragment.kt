@@ -19,6 +19,10 @@ class LoginFragment : Fragment(R.layout.alumno_iniciar_sesion) {
         val boton = v.findViewById<Button>(R.id.btn_iniciar_sesion)
         var visible = false
 
+        v.findViewById<View>(R.id.txt_crear_cuenta).setOnClickListener {
+            main.ir(RegistroPadreFragment())
+        }
+
         v.findViewById<ImageButton>(R.id.btn_mostrar_contrasena).setOnClickListener {
             visible = !visible
             clave.inputType = InputType.TYPE_CLASS_TEXT or

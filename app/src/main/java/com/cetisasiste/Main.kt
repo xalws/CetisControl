@@ -1,8 +1,5 @@
 package com.cetisasiste
 
-import android.Manifest
-import android.content.pm.PackageManager
-import android.os.Build
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.widget.Button
@@ -11,40 +8,50 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.content.ContextCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.drawerlayout.widget.DrawerLayout
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentManager
 import androidx.fragment.app.commit
-import com.cetisasiste.data.Fcm
 import com.cetisasiste.data.Repo
+import com.cetisasiste.data.RepoPadre
 import com.cetisasiste.data.RepoPrefecto
 import com.cetisasiste.data.Sesion
+import com.cetisasiste.data.SesionPadre
+import com.cetisasiste.data.RepoProfesor
 import com.cetisasiste.data.SesionPrefecto
+import com.cetisasiste.data.SesionProfesor
 import com.cetisasiste.ui.BoletinFragment
 import com.cetisasiste.ui.CredencialFragment
 import com.cetisasiste.ui.HorarioFragment
 import com.cetisasiste.ui.InicioFragment
 import com.cetisasiste.ui.LoginFragment
 import com.cetisasiste.ui.NotificacionesFragment
-import com.cetisasiste.ui.PerfilFragment
+import com.cetisasiste.ui.PadreAnunciosFragment
+import com.cetisasiste.ui.PrefectoCalendarioFragment
+import com.cetisasiste.ui.PadreEntradasFragment
+import com.cetisasiste.ui.PadreInicioFragment
+import com.cetisasiste.ui.PadreNotificacionesFragment
+import com.cetisasiste.ui.PadrePerfilFragment
 import com.cetisasiste.ui.PrefectoAlertasFragment
 import com.cetisasiste.ui.PrefectoEscanerFragment
 import com.cetisasiste.ui.PrefectoHorariosFragment
 import com.cetisasiste.ui.PrefectoInicioFragment
+import com.cetisasiste.ui.ProfesorBoletinFragment
+import com.cetisasiste.ui.ProfesorInicioFragment
 import com.cetisasiste.ui.QrFragment
 
 class Main : AppCompatActivity() {
 
+    companion object {
+        /** Así se guarda el rol en usuarios/{uid}.rol (igual que en las reglas) */
+        const val ROL_PROFESOR = "profesor"
+    }
+
     // Menu lateral
     private lateinit var drawer: DrawerLayout
-
-    private val pedirNotif =
-        registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
@@ -62,24 +69,10 @@ class Main : AppCompatActivity() {
             }
         })
 
-        Fcm.crearCanal(this)
-        pedirPermisoNotificaciones()
-
         if (savedInstanceState == null) {
             if (Repo.auth.currentUser == null) mostrarLogin() else cargarPerfil()
         }
     }
-
-    private fun pedirPermisoNotificaciones() {
-        if (Build.VERSION.SDK_INT >= 33 &&
-            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
-            != PackageManager.PERMISSION_GRANTED
-        ) {
-            pedirNotif.launch(Manifest.permission.POST_NOTIFICATIONS)
-        }
-    }
-
-
 
     //  Suma a la pila
     fun ir(f: Fragment) {
@@ -91,6 +84,12 @@ class Main : AppCompatActivity() {
         supportFragmentManager.popBackStack(null, FragmentManager.POP_BACK_STACK_INCLUSIVE)
         supportFragmentManager.commit { replace(R.id.contenedor, f) }
         drawer.closeDrawers()
+    }
+
+    // Pantalla "hija" desde el menú: deja el inicio abajo para que su flecha de regreso funcione
+    private fun irSobreInicio(inicio: Fragment, f: Fragment) {
+        irRaiz(inicio)
+        ir(f)
     }
 
     fun abrirMenu() = drawer.openDrawer(androidx.core.view.GravityCompat.START)
@@ -113,25 +112,41 @@ class Main : AppCompatActivity() {
                     findViewById<TextView>(R.id.txt_rol).text = alumno.rol
                     armarOpciones(rol)
                     drawer.setDrawerLockMode(DrawerLayout.LOCK_MODE_UNLOCKED)
-                    Fcm.registrarToken()
                     irRaiz(InicioFragment())
                 },
                 error = ::fallarSesion
             )
-            Repo.Roles.PADRE -> Toast.makeText(this, "Pantalla de padre aun no esta lista", Toast.LENGTH_LONG).show()
+            Repo.Roles.PADRE -> RepoPadre.cargarPadre(
+                ok = { padre ->
+                    findViewById<TextView>(R.id.txt_nombre).text = padre.nombre
+                    findViewById<TextView>(R.id.txt_rol).text = "Padre o tutor"
+                    armarOpciones(rol)
+                    drawer.setDrawerLockMode(DrawerLayout.LOCK_MODE_UNLOCKED)
+                    irRaiz(PadreInicioFragment())
+                },
+                error = ::fallarSesion
+            )
             Repo.Roles.PREFECTO -> RepoPrefecto.cargarPersonal(
                 ok = { personal ->
                     findViewById<TextView>(R.id.txt_nombre).text = personal.nombre
                     findViewById<TextView>(R.id.txt_rol).text = "Prefecto"
                     armarOpciones(rol)
                     drawer.setDrawerLockMode(DrawerLayout.LOCK_MODE_UNLOCKED)
-                    Fcm.registrarToken()
-                    Fcm.suscribirPrefecto()
                     irRaiz(PrefectoInicioFragment())
                 },
                 error = ::fallarSesion
             )
-            Repo.Roles.MAESTRO -> Toast.makeText(this, "Pantalla de maestro aun no esta lista", Toast.LENGTH_LONG).show()
+            ROL_PROFESOR, Repo.Roles.MAESTRO -> RepoProfesor.cargarProfesor(
+                ok = { profesor ->
+                    findViewById<TextView>(R.id.txt_nombre).text = profesor.nombre
+                    findViewById<TextView>(R.id.txt_rol).text = "Profesor"
+                    armarOpciones(ROL_PROFESOR)
+                    drawer.setDrawerLockMode(DrawerLayout.LOCK_MODE_UNLOCKED)
+                    irRaiz(ProfesorInicioFragment())
+                },
+                error = ::fallarSesion
+            )
+            else -> fallarSesion("Tu rol no tiene pantalla en la app.")
         }
     }
 
@@ -139,6 +154,8 @@ class Main : AppCompatActivity() {
         Sesion.alumno = null
         SesionPrefecto.personal = null
         SesionPrefecto.resultado = null
+        SesionProfesor.limpiar()
+        SesionPadre.limpiar()
     }
 
     private fun fallarSesion(mensaje: String) {
@@ -148,11 +165,24 @@ class Main : AppCompatActivity() {
         mostrarLogin()
     }
 
+    // Padres con más de un alumno vinculado
+    private fun elegirHijo() {
+        drawer.closeDrawers()
+        val nombres = SesionPadre.hijos.map { it.alumno.nombre }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("¿De qué alumno quieres ver la información?")
+            .setItems(nombres) { _, i ->
+                SesionPadre.elegir(i)
+                irRaiz(PadreInicioFragment())
+            }
+            .show()
+    }
+
     //  Menu hamburgesa
     private fun armarOpciones(rol: String) {
         val lista = findViewById<LinearLayout>(R.id.lista_opciones)
         lista.removeAllViews()
-        val opciones =
+        val opciones: List<Triple<String, Int, () -> Unit>> =
             when (rol) {
                 Repo.Roles.ALUMNO -> listOf(
                     Triple("Inicio", R.drawable.ic_home) { irRaiz(InicioFragment()) },
@@ -163,11 +193,35 @@ class Main : AppCompatActivity() {
                     Triple("Notificaciones", R.drawable.ic_bell) { irRaiz(NotificacionesFragment()) }
                 )
 
+                Repo.Roles.PADRE -> {
+                    val l = mutableListOf<Triple<String, Int, () -> Unit>>(
+                        Triple("Inicio", R.drawable.ic_home) { irRaiz(PadreInicioFragment()) },
+                        Triple("Horario", R.drawable.ic_clock) { irRaiz(HorarioFragment()) },
+                        Triple("Entradas y salidas", R.drawable.ic_inbox) {
+                            irSobreInicio(PadreInicioFragment(), PadreEntradasFragment())
+                        },
+                        Triple("Anuncios", R.drawable.ic_announcements) { irRaiz(PadreAnunciosFragment()) },
+                        Triple("Notificaciones", R.drawable.ic_bell) { irRaiz(PadreNotificacionesFragment()) },
+                        Triple("Mi perfil", R.drawable.ic_id_card) { irRaiz(PadrePerfilFragment()) }
+                    )
+                    if (SesionPadre.hijos.size > 1) {
+                        l.add(Triple("Cambiar de alumno", R.drawable.ic_log_in) { elegirHijo() })
+                    }
+                    l
+                }
+
                 Repo.Roles.PREFECTO -> listOf(
                     Triple("Inicio", R.drawable.ic_home) { irRaiz(PrefectoInicioFragment()) },
                     Triple("Escanear QR", R.drawable.ic_scan) { irRaiz(PrefectoEscanerFragment()) },
                     Triple("Horarios", R.drawable.ic_clock) { irRaiz(PrefectoHorariosFragment()) },
-                    Triple("Alertas", R.drawable.ic_bell) { irRaiz(PrefectoAlertasFragment()) }
+                    Triple("Alertas", R.drawable.ic_bell) { irRaiz(PrefectoAlertasFragment()) },
+                    Triple("Calendario", R.drawable.ic_calendar_event) { irRaiz(PrefectoCalendarioFragment()) }
+                )
+
+                ROL_PROFESOR, Repo.Roles.MAESTRO -> listOf(
+                    Triple("Inicio", R.drawable.ic_home) { irRaiz(ProfesorInicioFragment()) },
+                    Triple("Boletín", R.drawable.ic_announcements) { irRaiz(ProfesorBoletinFragment()) },
+                    Triple("Calendario", R.drawable.ic_calendar_event) { irRaiz(PrefectoCalendarioFragment()) }
                 )
 
                 else -> emptyList()
@@ -184,7 +238,6 @@ class Main : AppCompatActivity() {
         }
     }
 
-
     fun confirmarCerrarSesion() {
         val v = layoutInflater.inflate(R.layout.alumno_dialogo_cerrar_sesion, null)
         val dialogo = AlertDialog.Builder(this).setView(v).create()
@@ -192,12 +245,9 @@ class Main : AppCompatActivity() {
         v.findViewById<Button>(R.id.btn_cancelar).setOnClickListener { dialogo.dismiss() }
         v.findViewById<Button>(R.id.btn_confirmar).setOnClickListener {
             dialogo.dismiss()
-            // Primero se quita el token de este celular
-            Fcm.limpiar {
-                Repo.auth.signOut()
-                limpiarSesion()
-                mostrarLogin()
-            }
+            Repo.auth.signOut()
+            limpiarSesion()
+            mostrarLogin()
         }
         dialogo.show()
     }

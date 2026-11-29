@@ -9,7 +9,6 @@ import android.view.View
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
-import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
@@ -88,9 +87,7 @@ class PrefectoInicioFragment : Fragment(R.layout.prefecto_inicio) {
         v.findViewById<View>(R.id.card_escanear).setOnClickListener { main.ir(PrefectoEscanerFragment()) }
         v.findViewById<View>(R.id.card_no_control).setOnClickListener { main.ir(PrefectoCapturaFragment()) }
         v.findViewById<View>(R.id.card_horarios).setOnClickListener { main.ir(PrefectoHorariosFragment()) }
-        v.findViewById<View>(R.id.card_calendario).setOnClickListener {
-            Toast.makeText(requireContext(), "todavia no :(", Toast.LENGTH_SHORT).show()
-        }
+        v.findViewById<View>(R.id.card_calendario).setOnClickListener { main.ir(PrefectoCalendarioFragment()) }
         val filaAlertas = v.findViewById<View>(R.id.fila_alertas)
         filaAlertas.findViewById<TextView>(R.id.txt_titulo).text = "Alertas pendientes"
         filaAlertas.findViewById<ImageView>(R.id.img_icono).setImageResource(R.drawable.ic_log_in)

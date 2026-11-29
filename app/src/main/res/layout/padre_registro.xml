@@ -1,0 +1,174 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    style="@style/Cetis.Pantalla">
+
+    <LinearLayout style="@style/Cetis.Pantalla.Columna">
+
+        <FrameLayout style="@style/Cetis.BarraSuperior">
+
+            <ImageView style="@style/Cetis.BarraSuperior.Adorno" />
+
+            <LinearLayout style="@style/Cetis.BarraSuperior.Fila">
+
+                <ImageButton
+                    android:id="@+id/btn_regresar"
+                    style="@style/Cetis.BarraSuperior.Regresar" />
+
+                <TextView
+                    android:id="@+id/txt_titulo"
+                    style="@style/Cetis.BarraSuperior.Titulo"
+                    android:text="@string/padre_reg_titulo" />
+            </LinearLayout>
+        </FrameLayout>
+
+        <ScrollView style="@style/Cetis.Pantalla.Scroll">
+
+            <LinearLayout style="@style/Cetis.Pantalla.Contenido">
+
+                <TextView
+                    style="@style/Cetis.Texto.Cuerpo"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/cetis_space_16"
+                    android:text="@string/padre_reg_intro" />
+
+                <TextView
+                    style="@style/Cetis.Texto.SubtituloTarjeta"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/cetis_space_16"
+                    android:text="@string/padre_reg_nombre" />
+
+                <EditText
+                    android:id="@+id/reg_nombre"
+                    style="@style/Cetis.Registro.Entrada"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:autofillHints="name"
+                    android:imeOptions="actionNext"
+                    android:inputType="textPersonName|textCapWords" />
+
+                <TextView
+                    style="@style/Cetis.Texto.SubtituloTarjeta"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/cetis_space_12"
+                    android:text="@string/padre_reg_correo" />
+
+                <EditText
+                    android:id="@+id/reg_correo"
+                    style="@style/Cetis.Registro.Entrada"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:autofillHints="emailAddress"
+                    android:imeOptions="actionNext"
+                    android:inputType="textEmailAddress" />
+
+                <TextView
+                    style="@style/Cetis.Texto.SubtituloTarjeta"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/cetis_space_12"
+                    android:text="@string/padre_reg_telefono" />
+
+                <EditText
+                    android:id="@+id/reg_telefono"
+                    style="@style/Cetis.Registro.Entrada"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:autofillHints="phone"
+                    android:imeOptions="actionNext"
+                    android:inputType="phone" />
+
+                <TextView
+                    style="@style/Cetis.Texto.SubtituloTarjeta"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/cetis_space_12"
+                    android:text="@string/padre_reg_contrasena" />
+
+                <EditText
+                    android:id="@+id/reg_contrasena"
+                    style="@style/Cetis.Registro.Entrada"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:autofillHints="newPassword"
+                    android:imeOptions="actionNext"
+                    android:inputType="textPassword" />
+
+                <TextView
+                    style="@style/Cetis.Texto.SubtituloTarjeta"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/cetis_space_12"
+                    android:text="@string/padre_reg_confirmar" />
+
+                <EditText
+                    android:id="@+id/reg_confirmar"
+                    style="@style/Cetis.Registro.Entrada"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:autofillHints="newPassword"
+                    android:imeOptions="actionNext"
+                    android:inputType="textPassword" />
+
+                <TextView
+                    style="@style/Cetis.Texto.SubtituloTarjeta"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/cetis_space_20"
+                    android:text="@string/padre_reg_no_control" />
+
+                <EditText
+                    android:id="@+id/reg_no_control"
+                    style="@style/Cetis.Registro.Entrada"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:autofillHints="@null"
+                    android:imeOptions="actionNext"
+                    android:inputType="number" />
+
+                <TextView
+                    style="@style/Cetis.Texto.SubtituloTarjeta"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/cetis_space_12"
+                    android:text="@string/padre_reg_codigo" />
+
+                <EditText
+                    android:id="@+id/reg_codigo"
+                    style="@style/Cetis.Registro.Entrada"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:autofillHints="@null"
+                    android:imeOptions="actionDone"
+                    android:inputType="textCapCharacters|textNoSuggestions" />
+
+                <TextView
+                    style="@style/Cetis.Texto.SubtituloTarjeta"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/cetis_space_4"
+                    android:text="@string/padre_reg_codigo_ayuda" />
+
+                <TextView
+                    android:id="@+id/txt_reg_error"
+                    style="@style/Cetis.Texto.Cuerpo"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/cetis_space_16"
+                    android:textColor="@color/cetis_status_danger"
+                    android:visibility="gone"
+                    tools:text="{error}"
+                    tools:visibility="visible" />
+
+                <Button
+                    android:id="@+id/btn_crear"
+                    style="@style/Cetis.Boton"
+                    android:layout_marginTop="@dimen/cetis_space_20"
+                    android:text="@string/padre_reg_crear" />
+            </LinearLayout>
+        </ScrollView>
+    </LinearLayout>
+</FrameLayout>
