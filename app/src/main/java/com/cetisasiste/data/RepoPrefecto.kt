@@ -11,41 +11,23 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
-data class Personal(
-    val id: String,
-    val nombre: String,
-    val correo: String,
-    val rol: String
-)
+data class Personal(val id: String, val nombre: String, val correo: String, val rol: String)
 
 data class Registro(
-    val nombre: String,
-    val grupo: String,
-    val noControl: String,
-    val tipo: String,
-    val fecha: Date
+    val nombre: String, val grupo: String, val noControl: String,
+    val tipo: String, val fecha: Date
 )
 
 data class AlertaPrefecto(
-    val id: String,
-    val nombre: String,
-    val grupo: String,
-    val motivo: String,
-    val fecha: Date
+    val id: String, val nombre: String, val grupo: String,
+    val motivo: String, val fecha: Date
 )
 
 data class SalidaAutorizada(
-    val nombre: String,
-    val grupo: String,
-    val motivo: String,
-    val fecha: Date
+    val nombre: String, val grupo: String, val motivo: String, val fecha: Date
 )
 
-data class GrupoTurno(
-    val grupo: String,
-    val turno: String,
-    val claseActual: String?
-)
+data class GrupoTurno(val grupo: String, val turno: String, val claseActual: String?)
 
 data class ResultadoAcceso(
     val ok: Boolean,
@@ -59,13 +41,13 @@ data class ResultadoAcceso(
     val aviso: String
 )
 
-/* Estado en memoria de la sesión del prefecto*/
+// Estado en memoria de la sesion del prefecto
 object SesionPrefecto {
     var personal: Personal? = null
     var tipoRegistro: String = RepoPrefecto.ENTRADA
     var resultado: ResultadoAcceso? = null
 
-    /* Periodo escola*/
+    // Periodo escolar
     var periodoId: String = ""
 }
 
@@ -117,7 +99,7 @@ object RepoPrefecto {
             .addOnFailureListener { error(it.localizedMessage ?: "Error de red") }
     }
 
-    // ---------- registrar entrada / salida ----------
+    // registrar entrada / salida
     private fun buscarAlumno(
         codigo: String,
         cb: (DocumentSnapshot?) -> Unit,
@@ -140,10 +122,6 @@ object RepoPrefecto {
         return p["estado"] == "autorizado" && esHoy(p["fecha"] as? Timestamp)
     }
 
-    /*
-      cb(autorizada, conPase): conPase = true si se usa el pase de Enfermería (se gasta al salir).
-      Si no hay pase, vale una salida de grupo de hoy (periodos/{p}/salidasDeGrupo).
-     */
     private fun salidaAutorizada(
         d: DocumentSnapshot,
         periodo: String,
@@ -164,7 +142,7 @@ object RepoPrefecto {
             .addOnFailureListener { fallo(it.localizedMessage ?: "Error de red") }
     }
 
-    /* Avisa a los padres del alumno */
+    // Avisa a los padres del alumno
     private fun avisarPadres(d: DocumentSnapshot, tipo: String, titulo: String, mensaje: String) {
         val yo = Repo.auth.currentUser?.uid ?: return
         val padres = (d.get("padres") as? List<*>)?.filterIsInstance<String>().orEmpty()
@@ -202,7 +180,6 @@ object RepoPrefecto {
             val ahora = Date()
             val etiqueta = if (tipo == SALIDA) "Salida" else "Entrada"
 
-            // El periodo sale del grupo ("2026-2027-1_102" -> "2026-2027-1")
             val periodo = if (grupoId.contains("_")) {
                 grupoId.substringBefore("_").also { SesionPrefecto.periodoId = it }
             } else periodo()
@@ -224,8 +201,9 @@ object RepoPrefecto {
                 return m
             }
 
-            fun bloquear(alerta: String, motivo: String) {
-                registrosDe(periodo).add(registro(false, motivo))
+            // guardar = false: el intento no se anota (ej. segundo escaneo del día) para no llenar alertas ni avisos
+            fun bloquear(alerta: String, motivo: String, guardar: Boolean = true) {
+                if (guardar) registrosDe(periodo).add(registro(false, motivo))
                     .addOnFailureListener { Log.e("Registro", "Bloqueo sin guardar: ${it.message}") }
                 ok(
                     ResultadoAcceso(
@@ -238,10 +216,12 @@ object RepoPrefecto {
             fun registrar(usaPase: Boolean = false) {
                 registrosDe(periodo).add(registro(true, null))
                     .addOnSuccessListener {
-                        // Dónde está el alumno ahora (tus reglas dejan al prefecto cambiar solo estos campos)
+                        // Dónde está el alumno
                         val cambios = mutableMapOf<String, Any>(
                             "ubicacion" to (if (tipo == SALIDA) FUERA else DENTRO),
-                            "actualizadoEn" to FieldValue.serverTimestamp()
+                            "actualizadoEn" to FieldValue.serverTimestamp(),
+                            // Una entrada y una salida por día
+                            "ultimoRegistro.$tipo" to FieldValue.serverTimestamp()
                         )
                         // El pase de Enfermería sirve para una sola salida
                         if (usaPase) {
@@ -253,7 +233,7 @@ object RepoPrefecto {
                             .addOnFailureListener { Log.e("Registro", "Ubicación sin actualizar: ${it.message}") }
 
                         val hora = SimpleDateFormat("h:mm a", Locale("es", "MX")).format(ahora)
-                        // Se crea el aviso en la app del padre; servidor.js lo manda también por correo
+                        // Se crea el aviso en la app del padre lo manda también por correo
                         avisarPadres(
                             d, tipo, "$etiqueta registrada: $nombre",
                             "$nombre ${if (tipo == SALIDA) "salió del plantel" else "entró al plantel"} a las $hora."
@@ -271,8 +251,34 @@ object RepoPrefecto {
             if (d.getBoolean("activo") == false) {
                 return@buscarAlumno bloquear("Alumno inactivo", "El alumno está dado de baja o suspendido.")
             }
+            // Una sola entrada y una sola salida por día
+            if (tipo == ENTRADA && esHoy(d.getTimestamp("ultimoRegistro.entrada"))) {
+                return@buscarAlumno bloquear(
+                    "Entrada ya registrada", "Ya registró su entrada hoy. Solo se permite una entrada por día.", guardar = false
+                )
+            }
+            if (tipo == SALIDA && esHoy(d.getTimestamp("ultimoRegistro.salida"))) {
+                return@buscarAlumno bloquear(
+                    "Salida ya registrada", "Ya registró su salida hoy. Solo se permite una salida por día.", guardar = false
+                )
+            }
+
+            // Contraturno entra desde su hora de entrada y sale desde su hora de salida
+            val ct = d.get("contraturno") as? Map<*, *>
+            val esContraturno = ct?.get("activo") == true
+            val ctEntrada = ct?.get("entrada") as? String
+            val ctSalida = ct?.get("salida") as? String
+            val horaAhora = SimpleDateFormat("HH:mm", Locale.US).format(ahora)
+
             if (tipo == ENTRADA) {
-                if (d.getBoolean("activoPorPago") == false) {
+                if (esContraturno && ctEntrada != null && horaAhora < ctEntrada) {
+                    return@buscarAlumno bloquear("Aún no es su hora", "Alumno de contraturno: puede entrar a partir de las $ctEntrada.")
+                }
+                val vence = d.getTimestamp("vigenciaHasta")?.toDate()
+                if (vence != null && vence.before(ahora)) {
+                    return@buscarAlumno bloquear("Vigencia vencida", "Su vigencia venció. Debe acudir a Control Escolar para renovarla.")
+                }
+                if (d.getBoolean("pagado") == false || d.getBoolean("activoPorPago") == false) {
                     return@buscarAlumno bloquear("Pago pendiente", "Su entrada está deshabilitada por pagos. Debe acudir a Control Escolar.")
                 }
                 if (d.getBoolean("activoPorSalud") == false) {
@@ -281,6 +287,8 @@ object RepoPrefecto {
             }
 
             if (tipo == SALIDA) {
+                // Contraturno
+                if (esContraturno && ctSalida != null && horaAhora >= ctSalida) return@buscarAlumno registrar(false)
                 salidaAutorizada(d, periodo, grupoId, { autorizada, conPase ->
                     if (autorizada) registrar(conPase)
                     else bloquear(
@@ -294,7 +302,6 @@ object RepoPrefecto {
         }, error)
     }
 
-    /* Entradas y salidas de hoy */
     fun registrosHoy(max: Int = 5, cb: (List<Registro>) -> Unit) {
         registrosDe(periodo())
             .whereGreaterThanOrEqualTo("fecha", Timestamp(inicioDeHoy()))
@@ -333,7 +340,6 @@ object RepoPrefecto {
             .addOnFailureListener { Log.e("Registro", "alertasHoy: ${it.message}"); cb(emptyList()) }
     }
 
-    /* Salidas autorizadas de hoy*/
     fun salidasAutorizadas(cb: (List<SalidaAutorizada>) -> Unit) {
         val todas = mutableListOf<SalidaAutorizada>()
         var pendientes = 2

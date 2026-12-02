@@ -6,6 +6,7 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
 import java.text.SimpleDateFormat
+import com.google.firebase.firestore.DocumentSnapshot
 import java.util.Date
 import java.util.Locale
 
@@ -38,7 +39,7 @@ data class Notificacion(
     val tipo: String = ""
 )
 
-/** Sesion del usuario */
+// Sesion del usuario
 object Sesion {
     var alumno: Alumno? = null
 }
@@ -46,6 +47,14 @@ object Sesion {
 object Repo {
     private val db get() = FirebaseFirestore.getInstance()
     val auth get() = FirebaseAuth.getInstance()
+
+    // Vigencia para mostrar usa la fecha real y avisa si ya venció
+    fun vigenciaDe(d: DocumentSnapshot): String {
+        val hasta = d.getTimestamp("vigenciaHasta")?.toDate()
+            ?: return d.getString("vigencia").orEmpty().ifBlank { "Sin vigencia registrada" }
+        val texto = SimpleDateFormat("d 'de' MMM yyyy", Locale("es", "MX")).format(hasta)
+        return if (hasta.before(Date())) "$texto (vencida)" else texto
+    }
 
     fun correoDe(texto: String): String {
         return texto.trim()
@@ -97,6 +106,9 @@ object Repo {
             .addOnSuccessListener { s ->
                 val d = s.documents.firstOrNull()
                     ?: return@addOnSuccessListener error("Tu correo no tiene un perfil de alumno registrado.")
+                if (d.getBoolean("activo") == false) {
+                    return@addOnSuccessListener error("Tu cuenta fue desactivada. Acude a Control Escolar.")
+                }
                 ok(
                     Alumno(
                         id = d.id,
@@ -104,7 +116,7 @@ object Repo {
                         grupo = d.getString("grupo").orEmpty(),
                         noControl = d.getString("noControl").orEmpty(),
                         correo = correo,
-                        vigencia = d.getString("vigencia").orEmpty()
+                        vigencia = vigenciaDe(d)
                     )
                 )
             }
@@ -183,7 +195,7 @@ object Repo {
         batch.commit()
     }
 
-    /** Avisa a todo un grupo */
+    // Avisa a todo un grupo
     fun notificarGrupo(grupo: String?, tipo: String, titulo: String, texto: String) {
         val q = if (grupo == null) db.collection("alumnos")
         else db.collection("alumnos").whereEqualTo("grupo", grupo)

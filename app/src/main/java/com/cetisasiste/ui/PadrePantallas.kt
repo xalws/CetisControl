@@ -1,6 +1,9 @@
 package com.cetisasiste.ui
 
+import android.app.AlertDialog
 import android.os.Bundle
+import android.text.InputType
+import android.view.ViewGroup
 import android.util.Patterns
 import android.view.LayoutInflater
 import android.view.View
@@ -26,10 +29,57 @@ import java.util.Locale
 private val fmtHoraPadre = SimpleDateFormat("h:mm a", Locale("es", "MX"))
 private val fmtDiaPadre = SimpleDateFormat("EEEE d 'de' MMMM", Locale("es", "MX"))
 
-/** "2026-2027-1_102" -> "102" */
 private fun grupoCorto(g: String) = g.substringAfter("_")
 
-// ---------- Crear cuenta (se abre desde el login) ----------
+// Pide No. de control y código para vincular otro hijo a la cuenta
+private fun Fragment.dialogoVincularHijo(alCompletar: () -> Unit) {
+    val ctx = requireContext()
+    val caja = LinearLayout(ctx).apply {
+        orientation = LinearLayout.VERTICAL
+        val m = (20 * resources.displayMetrics.density).toInt()
+        setPadding(m, m / 2, m, 0)
+    }
+    val nc = EditText(ctx).apply { hint = "No. de control del alumno"; inputType = InputType.TYPE_CLASS_NUMBER }
+    val cod = EditText(ctx).apply {
+        hint = "Código de vinculación"
+        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
+    }
+    caja.addView(nc); caja.addView(cod)
+    val d = AlertDialog.Builder(ctx)
+        .setTitle("Vincular otro alumno")
+        .setMessage("Pide a Control Escolar el código de vinculación del alumno.")
+        .setView(caja)
+        .setPositiveButton("Vincular", null)
+        .setNegativeButton("Cancelar", null)
+        .create()
+    d.setOnShowListener {
+        d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener { b ->
+            val n = nc.text.toString().trim()
+            val c = cod.text.toString().trim()
+            if (!Regex("^[A-Za-z0-9_-]{4,30}$").matches(n) || c.length < 4) {
+                Toast.makeText(ctx, "Escribe el No. de control y el código.", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            b.isEnabled = false
+            RepoPadre.agregarHijo(n, c,
+                ok = {
+                    d.dismiss()
+                    if (isAdded) {
+                        Toast.makeText(ctx, "Alumno vinculado.", Toast.LENGTH_LONG).show()
+                        alCompletar()
+                    }
+                },
+                error = { msg ->
+                    b.isEnabled = true
+                    Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show()
+                }
+            )
+        }
+    }
+    d.show()
+}
+
+// ---------- Crear cuenta ----------
 
 class RegistroPadreFragment : Fragment(R.layout.padre_registro) {
     override fun onViewCreated(v: View, s: Bundle?) {
@@ -101,19 +151,40 @@ class PadreInicioFragment : Fragment(R.layout.padre_inicio) {
             main.ir(PadreNotificacionesFragment())
         }
 
-        val a = SesionPadre.actual?.alumno ?: return
-        v.findViewById<TextView>(R.id.txt_nombre).text = a.nombre
         val estado = v.findViewById<TextView>(R.id.txt_rol)
-        estado.text = "Alumno"
-        v.findViewById<TextView>(R.id.txt_grupo).text = "Grupo ${grupoCorto(a.grupo)}"
+        val varios = SesionPadre.hijos.size > 1
 
-        // Dónde está el alumno ahora (lo escribe el prefecto al escanear)
-        RepoPadre.ubicacion(a.id) { u ->
-            if (!isAdded) return@ubicacion
-            estado.text = when {
-                u.equals(RepoPrefecto.DENTRO, ignoreCase = true) -> "Dentro del plantel"
-                u.equals(RepoPrefecto.FUERA, ignoreCase = true) -> "Fuera del plantel"
-                else -> "Alumno"
+        fun pintar() {
+            val a = SesionPadre.actual?.alumno ?: return
+            v.findViewById<TextView>(R.id.txt_nombre).text = if (varios) "${a.nombre}  ⇄" else a.nombre
+            estado.text = "Alumno"
+            v.findViewById<TextView>(R.id.txt_grupo).text = "Grupo ${grupoCorto(a.grupo)} · Vigencia: ${a.vigencia}"
+            // Dónde está el alumno ahora (lo escribe el prefecto al escanear)
+            RepoPadre.ubicacion(a.id) { u ->
+                if (!isAdded) return@ubicacion
+                estado.text = when {
+                    u.equals(RepoPrefecto.DENTRO, ignoreCase = true) -> "Dentro del plantel"
+                    u.equals(RepoPrefecto.FUERA, ignoreCase = true) -> "Fuera del plantel"
+                    else -> "Alumno"
+                }
+            }
+        }
+        if (SesionPadre.actual == null) return
+        pintar()
+
+        // Con varios hijos, tocar el nombre permite cambiar de alumno
+        if (varios) {
+            v.findViewById<View>(R.id.txt_nombre).setOnClickListener {
+                val nombres = SesionPadre.hijos.map { it.alumno.nombre }.toTypedArray()
+                AlertDialog.Builder(requireContext())
+                    .setTitle("¿De qué alumno ver la información?")
+                    .setSingleChoiceItems(nombres, SesionPadre.indice) { dlg, i ->
+                        SesionPadre.elegir(i)
+                        pintar()
+                        dlg.dismiss()
+                    }
+                    .setNegativeButton("Cancelar", null)
+                    .show()
             }
         }
 
@@ -292,7 +363,7 @@ class PadrePerfilFragment : Fragment(R.layout.padre_perfil) {
 
         v.findViewById<TextView>(R.id.txt_nombre).text = p.nombre
         v.findViewById<TextView>(R.id.txt_rol_grupo).text =
-            if (h != null) "Padre o tutor de ${h.nombre}" else "Padre o tutor"
+            if (h != null) "Padre o tutor de ${h.nombre}\nVigencia del alumno: ${h.vigencia}" else "Padre o tutor"
         v.findViewById<TextView>(R.id.txt_no_control).text = h?.noControl.orEmpty()
         v.findViewById<TextView>(R.id.txt_grupo).text = h?.let { grupoCorto(it.grupo) }.orEmpty()
 
@@ -313,6 +384,17 @@ class PadrePerfilFragment : Fragment(R.layout.padre_perfil) {
                     ).show()
                 }
             }
+        }
+
+        // Fila "Vincular otro alumno"
+        val ancla = v.findViewById<View>(R.id.opcion_contrasena)
+        (ancla.parent as? ViewGroup)?.let { cont ->
+            val fila = LayoutInflater.from(requireContext()).inflate(R.layout.comun_item_lista, cont, false)
+            fila.findViewById<TextView>(R.id.txt_titulo).text = "Vincular otro alumno"
+            fila.findViewById<TextView>(R.id.txt_detalle).text = "Agrega a otro hijo con su No. de control y código"
+            fila.findViewById<ImageView>(R.id.img_icono).setImageResource(R.drawable.ic_log_in)
+            fila.setOnClickListener { dialogoVincularHijo { parentFragmentManager.popBackStack() } }
+            cont.addView(fila, cont.indexOfChild(ancla) + 1)
         }
 
         v.findViewById<View>(R.id.opcion_credencial).setOnClickListener { main.ir(CredencialFragment()) }

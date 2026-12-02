@@ -21,12 +21,12 @@ data class Padre(
     val autoRegistro: Boolean
 )
 
-/* Un alumno vinculado a la cuenta del padre. periodoId = "2026-2027-1" (dónde están sus registros) */
+// Un alumno vinculado a la cuenta del padre.
 data class Hijo(val alumno: Alumno, val periodoId: String)
 
 data class RegistroHijo(val tipo: String, val permitido: Boolean, val motivo: String, val fecha: Date)
 
-/* Estado en memoria de la sesión del padre */
+// Estado en memoria de la sesión del padre
 object SesionPadre {
     var padre: Padre? = null
     var hijos: List<Hijo> = emptyList()
@@ -117,6 +117,35 @@ object RepoPadre {
             }
     }
 
+    // Vincula a otro hijo a la misma cuenta
+    fun agregarHijo(noControl: String, codigo: String, ok: () -> Unit, error: (String) -> Unit) {
+        val u = Repo.auth.currentUser ?: return error("Sin sesión")
+        val id = noControl.trim()
+        if (SesionPadre.hijos.any { it.alumno.id == id }) return error("Ese alumno ya está vinculado a tu cuenta.")
+        db.collection("usuarios").document(u.uid).update(
+            mapOf(
+                "hijos" to FieldValue.arrayUnion(id),
+                "codigoVinculo" to codigo.trim().uppercase(),
+                "actualizadoEn" to FieldValue.serverTimestamp()
+            )
+        ).addOnSuccessListener {
+            vincular(
+                u.uid, id,
+                ok = {
+                    // Recarga la lista de hijos y deja seleccionado al nuevo
+                    cargarPadre(
+                        ok = { SesionPadre.elegir(SesionPadre.hijos.lastIndex); ok() },
+                        error = error
+                    )
+                },
+                error = error
+            )
+        }.addOnFailureListener {
+            Log.e("Padre", "agregarHijo: ${it.message}")
+            error("El No. de control o el código de vinculación no son correctos.")
+        }
+    }
+
     // ---------- sesión ----------
 
     private fun hijoDe(d: DocumentSnapshot): Hijo {
@@ -130,14 +159,13 @@ object RepoPadre {
                 grupo = d.getString("grupo") ?: grupoId,
                 noControl = d.getString("noControl") ?: d.id,
                 correo = d.getString("correo").orEmpty(),
-                vigencia = d.getString("vigencia").orEmpty()
+                vigencia = Repo.vigenciaDe(d)
             ),
             periodo
         )
     }
 
-    /* Si la cuenta tiene al alumno en "hijos" pero el alumno no la tiene en "padres" (por ejemplo,
-       falló la vinculación por red), lo reintenta. Sin esto el prefecto no podría avisarle. */
+    // Si la cuenta tiene al alumno en "hijos" pero el alumno no la tiene en "padres" lo reintenta.
     private fun repararVinculo(a: DocumentSnapshot, uid: String) {
         val padres = (a.get("padres") as? List<*>)?.filterIsInstance<String>().orEmpty()
         if (uid in padres) return
@@ -171,7 +199,8 @@ object RepoPadre {
                 ids.forEachIndexed { i, id ->
                     db.collection("alumnos").document(id).get()
                         .addOnSuccessListener { a ->
-                            if (a.exists()) {
+                            // Los alumnos dados de baja ya no se muestran
+                            if (a.exists() && a.getBoolean("activo") != false) {
                                 cargados[i] = hijoDe(a)
                                 repararVinculo(a, u.uid)
                             }
@@ -203,7 +232,7 @@ object RepoPadre {
             .addOnFailureListener { cb(null) }
     }
 
-    /** Anuncios dirigidos a padres (campo dirigidoA contiene "padre") */
+    // Anuncios dirigidos a padres
     fun anuncios(cb: (List<Anuncio>) -> Unit) {
         val fmt = SimpleDateFormat("d MMM", Locale("es", "MX"))
         db.collection("anuncios").orderBy("fecha", Query.Direction.DESCENDING).limit(50).get()
@@ -221,13 +250,13 @@ object RepoPadre {
                             it.getString("texto").orEmpty()
                         )
                     }
-                // + fechas del calendario escolar que empiezan en una semana o menos
+                // fechas del calendario escolar que empiezan en una semana o menos
                 RepoCalendario.mezclar(lista, cb)
             }
             .addOnFailureListener { Log.e("Padre", "anuncios: ${it.message}"); RepoCalendario.mezclar(emptyList(), cb) }
     }
 
-    /** Avisos de esta cuenta: usuarios/{uid}/notificaciones (los crea el prefecto en cada escaneo) */
+    // Avisos de esta cuenta
     fun notificaciones(cb: (List<Notificacion>) -> Unit) {
         val uid = Repo.auth.currentUser?.uid ?: return cb(emptyList())
         db.collection("usuarios").document(uid).collection("notificaciones")

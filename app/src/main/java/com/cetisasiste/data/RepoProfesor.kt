@@ -25,12 +25,14 @@ data class AlumnoGrupo(
     val correo: String,
     val activoPorSalud: Boolean,
     val activoPorPago: Boolean,
+    val vigenciaVencida: Boolean,
     val padres: List<String>
 ) {
-    val activo get() = activoPorSalud && activoPorPago
+    val activo get() = activoPorSalud && activoPorPago && !vigenciaVencida
     val estado
         get() = when {
             !activoPorSalud -> "Inactivo por salud"
+            vigenciaVencida -> "Vigencia vencida"
             !activoPorPago -> "Pago pendiente"
             else -> "Activo"
         }
@@ -54,6 +56,7 @@ object SesionProfesor {
 
 object RepoProfesor {
     private val db get() = FirebaseFirestore.getInstance()
+
     val TIPOS = linkedMapOf(
         "falta" to "Falta",
         "reporte" to "Reporte",
@@ -66,7 +69,6 @@ object RepoProfesor {
         else -> t.replace('_', ' ').replaceFirstChar { it.uppercase() }
     }
 
-    /* "2026-2027-1_102" -> "102" */
     fun grupoCorto(g: String) = g.substringAfter("_")
 
     private fun inicioDeHoy(): Date = Calendar.getInstance().apply {
@@ -101,8 +103,6 @@ object RepoProfesor {
     }
 
     // ---------- horarios ----------
-
-    // horarios/{grupoId}; si no existe prueba con el nombre corto ("102"). */
     @Suppress("UNCHECKED_CAST")
     private fun bloquesDe(grupoId: String, cb: (List<Map<String, Any>>, String?) -> Unit) {
         fun leer(d: DocumentSnapshot) =
@@ -152,7 +152,7 @@ object RepoProfesor {
         }
     }
 
-    // Ultima clase del grupo hoy
+    // Última clase del grupo hoy
     fun ultimaClaseHoy(grupoId: String, cb: (UltimaClase?) -> Unit) {
         val dia = diaDeHoy()
         bloquesDe(grupoId) { bloques, _ ->
@@ -178,7 +178,8 @@ object RepoProfesor {
                         turno = it.getString("turno").orEmpty(),
                         correo = it.getString("correo").orEmpty(),
                         activoPorSalud = it.getBoolean("activoPorSalud") != false,
-                        activoPorPago = it.getBoolean("activoPorPago") != false,
+                        activoPorPago = it.getBoolean("pagado") != false && it.getBoolean("activoPorPago") != false,
+                        vigenciaVencida = it.getTimestamp("vigenciaHasta")?.toDate()?.before(Date()) == true,
                         padres = (it.get("padres") as? List<*>)?.filterIsInstance<String>().orEmpty()
                     )
                 }.sortedBy { it.nombre })
@@ -203,8 +204,6 @@ object RepoProfesor {
             .addOnFailureListener { Log.e("Profesor", "estatus: ${it.message}"); cb(emptyList()) }
     }
 
-
-     // Guarda el estatus en alumnos/{id}/estatus y avisa a los padres
     fun crearEstatus(
         a: AlumnoGrupo, tipo: String, detalle: String,
         ok: (Int) -> Unit, error: (String) -> Unit
@@ -259,7 +258,7 @@ object RepoProfesor {
             .addOnFailureListener { Log.e("Profesor", "salidaDeHoy: ${it.message}"); cb(null) }
     }
 
-    // El prefecto la ve en Salidas autorizadas y deja salir
+    // El prefecto la ve en "Salidas autorizadas" y deja salir a todo el grupo hoy
     fun darSalida(grupoId: String, ultima: UltimaClase?, ok: () -> Unit, error: (String) -> Unit) {
         val yo = SesionProfesor.profesor ?: return error("Sin sesión")
         db.collection("periodos").document(periodoDe(grupoId)).collection("salidasDeGrupo").add(
@@ -277,7 +276,6 @@ object RepoProfesor {
 
     // ---------- boletín ----------
 
-    // Todos los anuncios (el profesor ve los de cualquier destinatario) + fechas próximas del calendario
     fun anuncios(cb: (List<Anuncio>) -> Unit) {
         val fmt = SimpleDateFormat("d MMM", Locale("es", "MX"))
         db.collection("anuncios").orderBy("fecha", Query.Direction.DESCENDING).limit(50).get()

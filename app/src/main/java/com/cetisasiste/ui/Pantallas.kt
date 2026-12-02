@@ -26,7 +26,7 @@ class InicioFragment : Fragment(R.layout.alumno_inicio) {
         val a = Sesion.alumno ?: return
         v.findViewById<TextView>(R.id.txt_nombre).text = a.nombre
         v.findViewById<TextView>(R.id.txt_rol).text = a.rol
-        v.findViewById<TextView>(R.id.txt_grupo).text = "Grupo ${a.grupo}"
+        v.findViewById<TextView>(R.id.txt_grupo).text = "Grupo ${a.grupo} · Vigencia: ${a.vigencia}"
 
         v.findViewById<View>(R.id.tarjeta_perfil).setOnClickListener { main.ir(PerfilFragment()) }
         v.findViewById<View>(R.id.card_qr).setOnClickListener { main.ir(QrFragment()) }
@@ -99,7 +99,7 @@ class PerfilFragment : Fragment(R.layout.alumno_perfil) {
         conectarBarra(v)
         val a = Sesion.alumno ?: return
         v.findViewById<TextView>(R.id.txt_nombre).text = a.nombre
-        v.findViewById<TextView>(R.id.txt_rol_grupo).text = "${a.rol} · Grupo ${a.grupo}"
+        v.findViewById<TextView>(R.id.txt_rol_grupo).text = "${a.rol} · Grupo ${a.grupo}\nVigencia: ${a.vigencia}"
         v.findViewById<TextView>(R.id.txt_no_control).text = a.noControl
         v.findViewById<TextView>(R.id.txt_grupo).text = a.grupo
         v.findViewById<TextView>(R.id.txt_correo).text = a.correo
@@ -172,7 +172,7 @@ class BoletinFragment : Fragment(R.layout.alumno_boletin) {
         lista.setOnItemClickListener { _, _, i, _ ->
             dialogoAnuncio(adapter.getItem(i)) { mostrar() }
         }
-        // Anuncios + fechas del calendario que empiezan en una semana o menos
+        // Anuncios y fechas del calendario que empiezan en una semana o menos
         RepoCalendario.anunciosAlumno { if (isAdded) { todos = it; mostrar() } }
     }
 }

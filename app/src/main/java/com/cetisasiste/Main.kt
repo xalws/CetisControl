@@ -16,6 +16,7 @@ import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentManager
 import androidx.fragment.app.commit
 import com.cetisasiste.data.Repo
+import com.google.firebase.firestore.FirebaseFirestore
 import com.cetisasiste.data.RepoPadre
 import com.cetisasiste.data.RepoPrefecto
 import com.cetisasiste.data.Sesion
@@ -24,6 +25,7 @@ import com.cetisasiste.data.RepoProfesor
 import com.cetisasiste.data.SesionPrefecto
 import com.cetisasiste.data.SesionProfesor
 import com.cetisasiste.ui.BoletinFragment
+import com.cetisasiste.ui.CambiarContrasenaFragment
 import com.cetisasiste.ui.CredencialFragment
 import com.cetisasiste.ui.HorarioFragment
 import com.cetisasiste.ui.InicioFragment
@@ -46,7 +48,6 @@ import com.cetisasiste.ui.QrFragment
 class Main : AppCompatActivity() {
 
     companion object {
-        /** Así se guarda el rol en usuarios/{uid}.rol (igual que en las reglas) */
         const val ROL_PROFESOR = "profesor"
     }
 
@@ -105,17 +106,19 @@ class Main : AppCompatActivity() {
 
     private fun irAHomeSegunRol(rol: String) {
         when (rol) {
-            Repo.Roles.ALUMNO -> Repo.cargarAlumno(
-                ok = { alumno ->
-                    Sesion.alumno = alumno
-                    findViewById<TextView>(R.id.txt_nombre).text = alumno.nombre
-                    findViewById<TextView>(R.id.txt_rol).text = alumno.rol
-                    armarOpciones(rol)
-                    drawer.setDrawerLockMode(DrawerLayout.LOCK_MODE_UNLOCKED)
-                    irRaiz(InicioFragment())
-                },
-                error = ::fallarSesion
-            )
+            Repo.Roles.ALUMNO -> exigirCambioDeContrasena {
+                Repo.cargarAlumno(
+                    ok = { alumno ->
+                        Sesion.alumno = alumno
+                        findViewById<TextView>(R.id.txt_nombre).text = alumno.nombre
+                        findViewById<TextView>(R.id.txt_rol).text = alumno.rol
+                        armarOpciones(rol)
+                        drawer.setDrawerLockMode(DrawerLayout.LOCK_MODE_UNLOCKED)
+                        irRaiz(InicioFragment())
+                    },
+                    error = ::fallarSesion
+                )
+            }
             Repo.Roles.PADRE -> RepoPadre.cargarPadre(
                 ok = { padre ->
                     findViewById<TextView>(R.id.txt_nombre).text = padre.nombre
@@ -148,6 +151,21 @@ class Main : AppCompatActivity() {
             )
             else -> fallarSesion("Tu rol no tiene pantalla en la app.")
         }
+    }
+
+    private fun exigirCambioDeContrasena(seguir: () -> Unit) {
+        val uid = Repo.auth.currentUser?.uid ?: return seguir()
+        FirebaseFirestore.getInstance().collection("usuarios").document(uid).get()
+            .addOnSuccessListener { d ->
+                if (d.getBoolean("debeCambiarContrasena") == true) {
+                    drawer.setDrawerLockMode(DrawerLayout.LOCK_MODE_LOCKED_CLOSED)
+                    irRaiz(CambiarContrasenaFragment().apply {
+                        arguments = Bundle().apply { putBoolean(CambiarContrasenaFragment.
+                        OBLIGATORIO, true) }
+                    })
+                } else seguir()
+            }
+            .addOnFailureListener { seguir() }
     }
 
     private fun limpiarSesion() {
