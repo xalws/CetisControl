@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:gravity="center_horizontal"
+    android:orientation="vertical"
+    android:padding="24dp">
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="32dp"
+        android:text="Tu foto de perfil"
+        android:textSize="22sp"
+        android:textStyle="bold" />
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:gravity="center"
+        android:text="Para continuar, tómate una foto de frente y con el rostro descubierto. El personal de la escuela y tus padres la verán junto a tus datos." />
+
+    <ImageView
+        android:id="@+id/img_foto_preview"
+        android:layout_width="220dp"
+        android:layout_height="220dp"
+        android:layout_marginTop="24dp"
+        android:contentDescription="Vista previa de tu foto"
+        android:scaleType="centerCrop"
+        android:src="@drawable/img_avatar_72" />
+
+    <TextView
+        android:id="@+id/txt_mensaje_foto"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:gravity="center"
+        android:textColor="#B3261E"
+        android:visibility="gone" />
+
+    <Button
+        android:id="@+id/btn_tomar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="24dp"
+        android:text="Tomar foto" />
+
+    <Button
+        android:id="@+id/btn_guardar_foto"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:enabled="false"
+        android:text="Guardar y continuar" />
+</LinearLayout>

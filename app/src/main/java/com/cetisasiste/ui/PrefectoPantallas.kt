@@ -28,10 +28,8 @@ import java.util.Locale
 private val fmtHora = SimpleDateFormat("h:mm a", Locale("es", "MX"))
 private val fmtFechaHora = SimpleDateFormat("d MMM, h:mm a", Locale("es", "MX"))
 
-/** "2026-2027-1_102" -> "102" */
 private fun nombreGrupo(g: String) = g.substringAfter("_")
 
-/** Fila reutilizando comun_item_notificacion */
 private fun Fragment.fila(
     padre: LinearLayout,
     titulo: String,
@@ -78,6 +76,12 @@ class PrefectoInicioFragment : Fragment(R.layout.prefecto_inicio) {
         conectarBarra(v)
         // La campana del prefecto lleva a sus alertas
         v.findViewById<View>(R.id.btn_notificaciones).setOnClickListener { main.ir(PrefectoAlertasFragment()) }
+        // Campana: ic_bell_badge si hay alertas pendientes que aún no ha visto
+        vigilarCampana(v) { avisar ->
+            RepoPrefecto.alertasPendientes { l ->
+                avisar(l.any { !Descartados.esta(requireContext(), "visto", it.id) })
+            }
+        }
 
         v.findViewById<TextView>(R.id.txt_nombre).text = SesionPrefecto.personal?.nombre.orEmpty()
         v.findViewById<TextView>(R.id.txt_fecha).text =
@@ -296,6 +300,7 @@ class PrefectoResultadoFragment : Fragment(R.layout.prefecto_resultado) {
         v.findViewById<TextView>(R.id.txt_iniciales).text =
             r.nombre.split(" ").filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() }
         v.findViewById<TextView>(R.id.txt_nombre).text = r.nombre
+        pintarFoto(r.noControl, v.findViewById(R.id.txt_iniciales)) // la foto reemplaza las iniciales
         v.findViewById<TextView>(R.id.txt_detalle).text = "Grupo ${nombreGrupo(r.grupo)} · No. de control"
         v.findViewById<TextView>(R.id.txt_no_control).text = r.noControl
 
@@ -321,6 +326,8 @@ class PrefectoAlertasFragment : Fragment(R.layout.prefecto_alertas) {
         fun cargar() {
             RepoPrefecto.alertasPendientes { alertas ->
                 if (!isAdded) return@alertasPendientes
+                // Al entrar a ver las alertas, la campana vuelve a ic_bell
+                Descartados.agregarVarias(requireContext(), "visto", alertas.map { it.id })
                 lista.removeAllViews()
                 vacio.visibility = if (alertas.isEmpty()) View.VISIBLE else View.GONE
                 resumen.text = when (alertas.size) {

@@ -26,7 +26,8 @@ data class AlumnoGrupo(
     val activoPorSalud: Boolean,
     val activoPorPago: Boolean,
     val vigenciaVencida: Boolean,
-    val padres: List<String>
+    val padres: List<String>,
+    val recursa: Boolean = false
 ) {
     val activo get() = activoPorSalud && activoPorPago && !vigenciaVencida
     val estado
@@ -42,7 +43,10 @@ data class EstatusAlumno(
     val id: String, val tipo: String, val detalle: String, val fecha: Date, val por: String
 )
 
-data class UltimaClase(val materia: String, val horario: String)
+data class UltimaClase(
+    val materia: String, val horario: String,
+    val profesorId: String = "", val profesorNombre: String = "", val inicio: String = ""
+)
 
 data class SalidaHoy(val hora: Date, val profesor: String)
 
@@ -159,30 +163,44 @@ object RepoProfesor {
             val ultima = bloques
                 .filter { (it["dia"] as? Number)?.toInt() == dia }
                 .maxByOrNull { it["fin"] as? String ?: "" }
-            cb(ultima?.let { UltimaClase(it["materia"] as? String ?: "", "${it["inicio"]} - ${it["fin"]}") })
+            cb(ultima?.let {
+                UltimaClase(
+                    it["materia"] as? String ?: "", "${it["inicio"]} - ${it["fin"]}",
+                    it["profesor"] as? String ?: "", it["profesorNombre"] as? String ?: "",
+                    it["inicio"] as? String ?: ""
+                )
+            })
         }
     }
 
     // ---------- alumnos y estatus ----------
 
     fun alumnosDe(grupoId: String, cb: (List<AlumnoGrupo>) -> Unit, error: (String) -> Unit) {
-        db.collection("alumnos").whereEqualTo("grupoId", grupoId).get()
-            .addOnSuccessListener { s ->
-                cb(s.documents.map {
-                    AlumnoGrupo(
-                        id = it.id,
-                        nombre = it.getString("nombre").orEmpty(),
-                        noControl = it.getString("noControl") ?: it.id,
-                        grupoId = it.getString("grupoId") ?: grupoId,
-                        grupo = it.getString("grupo") ?: grupoCorto(grupoId),
-                        turno = it.getString("turno").orEmpty(),
-                        correo = it.getString("correo").orEmpty(),
-                        activoPorSalud = it.getBoolean("activoPorSalud") != false,
-                        activoPorPago = it.getBoolean("pagado") != false && it.getBoolean("activoPorPago") != false,
-                        vigenciaVencida = it.getTimestamp("vigenciaHasta")?.toDate()?.before(Date()) == true,
-                        padres = (it.get("padres") as? List<*>)?.filterIsInstance<String>().orEmpty()
-                    )
-                }.sortedBy { it.nombre })
+        val propios = db.collection("alumnos").whereEqualTo("grupoId", grupoId)
+        val recursan = db.collection("alumnos").whereEqualTo("grupoRecursaId", grupoId)
+        propios.get()
+            .addOnSuccessListener { s0 ->
+                recursan.get().addOnCompleteListener { t ->
+                    val extra = if (t.isSuccessful) t.result.documents.filter { e -> s0.documents.none { it.id == e.id } } else emptyList()
+                    val docs = s0.documents.map { it to false } + extra.map { it to true }
+                    cb(docs.map { (it, esRecursa) ->
+                        AlumnoGrupo(
+                            id = it.id,
+                            nombre = it.getString("nombre").orEmpty(),
+                            noControl = it.getString("noControl") ?: it.id,
+                            // Si recursa aquí, para este profesor su grupo es este
+                            grupoId = if (esRecursa) grupoId else it.getString("grupoId") ?: grupoId,
+                            grupo = if (esRecursa) grupoCorto(grupoId) else it.getString("grupo") ?: grupoCorto(grupoId),
+                            turno = it.getString("turno").orEmpty(),
+                            correo = it.getString("correo").orEmpty(),
+                            activoPorSalud = it.getBoolean("activoPorSalud") != false,
+                            activoPorPago = it.getBoolean("pagado") != false && it.getBoolean("activoPorPago") != false,
+                            vigenciaVencida = it.getTimestamp("vigenciaHasta")?.toDate()?.before(Date()) == true,
+                            padres = (it.get("padres") as? List<*>)?.filterIsInstance<String>().orEmpty(),
+                            recursa = esRecursa
+                        )
+                    }.sortedBy { it.nombre })
+                }
             }
             .addOnFailureListener { error(it.localizedMessage ?: "Error de red") }
     }
@@ -249,6 +267,7 @@ object RepoProfesor {
             .whereEqualTo("grupoId", grupoId).get()
             .addOnSuccessListener { s ->
                 val hoy = s.documents
+                    .filter { it.getString("alumnoId") == null } // las salidas por alumno no son del grupo
                     .filter { esHoy(it.getTimestamp("fecha")) }
                     .maxByOrNull { it.getTimestamp("fecha")?.seconds ?: 0L }
                 cb(hoy?.let {
@@ -258,7 +277,6 @@ object RepoProfesor {
             .addOnFailureListener { Log.e("Profesor", "salidaDeHoy: ${it.message}"); cb(null) }
     }
 
-    // El prefecto la ve en "Salidas autorizadas" y deja salir a todo el grupo hoy
     fun darSalida(grupoId: String, ultima: UltimaClase?, ok: () -> Unit, error: (String) -> Unit) {
         val yo = SesionProfesor.profesor ?: return error("Sin sesión")
         db.collection("periodos").document(periodoDe(grupoId)).collection("salidasDeGrupo").add(
@@ -272,6 +290,52 @@ object RepoProfesor {
             )
         ).addOnSuccessListener { ok() }
             .addOnFailureListener { error(it.localizedMessage ?: "No se pudo dar la salida (revisa permisos)") }
+    }
+
+    // ---------- salida de un alumno ----------
+    fun salidaAlumnoHoy(a: AlumnoGrupo, cb: (SalidaHoy?) -> Unit) {
+        db.collection("periodos").document(periodoDe(a.grupoId)).collection("salidasDeGrupo")
+            .whereEqualTo("alumnoId", a.id).get()
+            .addOnSuccessListener { s ->
+                val hoy = s.documents.filter { esHoy(it.getTimestamp("fecha")) }
+                    .maxByOrNull { it.getTimestamp("fecha")?.seconds ?: 0L }
+                cb(hoy?.let {
+                    SalidaHoy(it.getTimestamp("fecha")?.toDate() ?: Date(), it.getString("autorizadaPorNombre").orEmpty())
+                })
+            }
+            .addOnFailureListener { Log.e("Profesor", "salidaAlumnoHoy: ${it.message}"); cb(null) }
+    }
+
+    // Autoriza la salida de UN alumno, con el motivo. Avisa a sus padres.
+    fun darSalidaAlumno(a: AlumnoGrupo, motivo: String, ok: () -> Unit, error: (String) -> Unit) {
+        val yo = SesionProfesor.profesor ?: return error("Sin sesión")
+        db.collection("periodos").document(periodoDe(a.grupoId)).collection("salidasDeGrupo").add(
+            mapOf(
+                "grupoId" to a.grupoId,
+                "grupo" to grupoCorto(a.grupoId),
+                "alumnoId" to a.id,
+                "alumnoNombre" to a.nombre,
+                "autorizadaPor" to yo.id,
+                "autorizadaPorNombre" to yo.nombre,
+                "fecha" to FieldValue.serverTimestamp(),
+                "motivo" to motivo
+            )
+        ).addOnSuccessListener {
+            a.padres.forEach { padre ->
+                db.collection("usuarios").document(padre).collection("notificaciones").add(
+                    mapOf(
+                        "tipo" to "salida_grupo",
+                        "titulo" to "Salida autorizada: ${a.nombre}".take(120),
+                        "mensaje" to "El profesor ${yo.nombre} autorizó la salida de ${a.nombre}. Motivo: $motivo".take(500),
+                        "fecha" to FieldValue.serverTimestamp(),
+                        "leida" to false,
+                        "alumnoId" to a.id,
+                        "creadaPor" to yo.id
+                    )
+                ).addOnFailureListener { Log.e("Profesor", "aviso a $padre: ${it.message}") }
+            }
+            ok()
+        }.addOnFailureListener { error(it.localizedMessage ?: "No se pudo autorizar la salida (revisa permisos)") }
     }
 
     // ---------- boletín ----------

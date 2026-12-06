@@ -30,6 +30,7 @@
             android:paddingBottom="@dimen/cetis_space_20">
 
             <ImageView
+                android:id="@+id/img_foto"
                 android:layout_width="56dp"
                 android:layout_height="56dp"
                 android:importantForAccessibility="no"

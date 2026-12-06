@@ -41,13 +41,13 @@ data class ResultadoAcceso(
     val aviso: String
 )
 
-// Estado en memoria de la sesion del prefecto
+/* Estado en memoria de la sesión del prefecto*/
 object SesionPrefecto {
     var personal: Personal? = null
     var tipoRegistro: String = RepoPrefecto.ENTRADA
     var resultado: ResultadoAcceso? = null
 
-    // Periodo escolar
+    /* Periodo escola*/
     var periodoId: String = ""
 }
 
@@ -99,7 +99,7 @@ object RepoPrefecto {
             .addOnFailureListener { error(it.localizedMessage ?: "Error de red") }
     }
 
-    // registrar entrada / salida
+    // ---------- registrar entrada / salida ----------
     private fun buscarAlumno(
         codigo: String,
         cb: (DocumentSnapshot?) -> Unit,
@@ -126,23 +126,29 @@ object RepoPrefecto {
         d: DocumentSnapshot,
         periodo: String,
         grupoId: String,
+        recursa: Boolean,
         cb: (Boolean, Boolean) -> Unit,
         fallo: (String) -> Unit
     ) {
         if (paseVigente(d)) return cb(true, true)
 
-        db.collection("periodos").document(periodo).collection("salidasDeGrupo")
-            .whereEqualTo("grupoId", grupoId).get()
+        val salidas = db.collection("periodos").document(periodo).collection("salidasDeGrupo")
+        salidas.whereEqualTo("grupoId", grupoId).get()
             .addOnSuccessListener { grupo ->
-                cb(
-                    grupo.documents.any { esHoy(it.getTimestamp("fecha") ?: it.getTimestamp("creadoEn")) },
-                    false
-                )
+                val liberado = grupo.documents.any {
+                    val para = it.getString("alumnoId")
+                    esHoy(it.getTimestamp("fecha") ?: it.getTimestamp("creadoEn")) && (para == null || para == d.id)
+                }
+                if (liberado || !recursa) return@addOnSuccessListener cb(liberado, false)
+                salidas.whereEqualTo("alumnoId", d.id).get()
+                    .addOnSuccessListener { own ->
+                        cb(own.documents.any { esHoy(it.getTimestamp("fecha")) }, false)
+                    }
+                    .addOnFailureListener { fallo(it.localizedMessage ?: "Error de red") }
             }
             .addOnFailureListener { fallo(it.localizedMessage ?: "Error de red") }
     }
 
-    // Avisa a los padres del alumno
     private fun avisarPadres(d: DocumentSnapshot, tipo: String, titulo: String, mensaje: String) {
         val yo = Repo.auth.currentUser?.uid ?: return
         val padres = (d.get("padres") as? List<*>)?.filterIsInstance<String>().orEmpty()
@@ -184,6 +190,8 @@ object RepoPrefecto {
                 grupoId.substringBefore("_").also { SesionPrefecto.periodoId = it }
             } else periodo()
 
+            var enRecursa = false
+
             fun registro(permitido: Boolean, motivo: String?): Map<String, Any> {
                 val m = mutableMapOf<String, Any>(
                     "alumnoId" to d.id,
@@ -198,6 +206,10 @@ object RepoPrefecto {
                     "fecha" to FieldValue.serverTimestamp()
                 )
                 if (motivo != null) m["motivo"] = motivo
+                if (enRecursa) {
+                    m["grupoRecursaId"] = d.getString("grupoRecursaId").orEmpty()
+                    m["materiaRecursa"] = d.getString("recursaMateria").orEmpty()
+                }
                 return m
             }
 
@@ -205,6 +217,14 @@ object RepoPrefecto {
             fun bloquear(alerta: String, motivo: String, guardar: Boolean = true) {
                 if (guardar) registrosDe(periodo).add(registro(false, motivo))
                     .addOnFailureListener { Log.e("Registro", "Bloqueo sin guardar: ${it.message}") }
+                // Salida negada: se avisa a los padres (llega a su app y por correo). Los escaneos repetidos no avisan.
+                if (tipo == SALIDA && guardar) {
+                    val hora = SimpleDateFormat("h:mm a", Locale("es", "MX")).format(ahora)
+                    avisarPadres(
+                        d, "alerta", "Salida no permitida: $nombre".take(120),
+                        "A las $hora $nombre intentó salir del plantel y no se le permitió. $motivo"
+                    )
+                }
                 ok(
                     ResultadoAcceso(
                         false, tipo, nombre, grupo, noControl, ahora, alerta, motivo,
@@ -216,12 +236,12 @@ object RepoPrefecto {
             fun registrar(usaPase: Boolean = false) {
                 registrosDe(periodo).add(registro(true, null))
                     .addOnSuccessListener {
-                        // Dónde está el alumno
+                        // Dónde está el alumno ahora
                         val cambios = mutableMapOf<String, Any>(
                             "ubicacion" to (if (tipo == SALIDA) FUERA else DENTRO),
                             "actualizadoEn" to FieldValue.serverTimestamp(),
-                            // Una entrada y una salida por día
-                            "ultimoRegistro.$tipo" to FieldValue.serverTimestamp()
+                            // Una entrada y una salida por día: se revisan con estas marcas
+                            "ultimoRegistro.${if (enRecursa) "recursa_" else ""}$tipo" to FieldValue.serverTimestamp()
                         )
                         // El pase de Enfermería sirve para una sola salida
                         if (usaPase) {
@@ -233,10 +253,11 @@ object RepoPrefecto {
                             .addOnFailureListener { Log.e("Registro", "Ubicación sin actualizar: ${it.message}") }
 
                         val hora = SimpleDateFormat("h:mm a", Locale("es", "MX")).format(ahora)
-                        // Se crea el aviso en la app del padre lo manda también por correo
+                        // Se crea el aviso en la app del padre; servidor.js lo manda también por correo
                         avisarPadres(
                             d, tipo, "$etiqueta registrada: $nombre",
-                            "$nombre ${if (tipo == SALIDA) "salió del plantel" else "entró al plantel"} a las $hora."
+                            "$nombre ${if (tipo == SALIDA) "salió del plantel" else "entró al plantel"} a las $hora" +
+                                    (if (enRecursa) " (turno ${d.getString("recursaTurno").orEmpty().lowercase()}, recursa de ${d.getString("recursaMateria").orEmpty()})." else ".")
                         )
                         ok(
                             ResultadoAcceso(
@@ -248,56 +269,72 @@ object RepoPrefecto {
                     .addOnFailureListener { error(it.localizedMessage ?: "No se pudo registrar") }
             }
 
+            fun procesar(pEntrada: String, pSalida: String) {
+                // ---- Sesiones del día: grupo principal y, solo los días que tiene su materia, el grupo donde recursa ----
+                val horaAhora = SimpleDateFormat("HH:mm", Locale.US).format(ahora)
+                val dia = Calendar.getInstance().get(Calendar.DAY_OF_WEEK) - 1 // lunes = 1 … viernes = 5
+                val recursa = d.getBoolean("recursa") == true && !d.getString("grupoRecursaId").isNullOrBlank()
+                val bloquesRecursaHoy = (d.get("recursaBloques") as? List<*>).orEmpty()
+                    .filterIsInstance<Map<*, *>>().filter { (it["dia"] as? Number)?.toInt() == dia }
+                val recursaHoy = recursa && bloquesRecursaHoy.isNotEmpty()
+                val rEntrada = d.getString("recursaEntrada").orEmpty()
+                val rSalida = d.getString("recursaSalida").orEmpty()
+
+                enRecursa = recursaHoy && rEntrada.isNotBlank() && when {
+                    pEntrada.isBlank() -> true
+                    horaAhora >= rEntrada && (rSalida.isBlank() || horaAhora < rSalida) -> true
+                    horaAhora >= pEntrada && (pSalida.isBlank() || horaAhora < pSalida) -> false
+                    else -> if (horaAhora < minOf(pEntrada, rEntrada)) rEntrada < pEntrada
+                    else (if (rSalida.isNotBlank() && pSalida.isNotBlank()) rSalida > pSalida else false)
+                }
+                val grupoSesion = if (enRecursa) d.getString("grupoRecursaId").orEmpty() else grupoId
+                val entradaSesion = if (enRecursa) rEntrada else pEntrada
+                val clave = if (enRecursa) "recursa_" else ""
+
+                // ---- Una entrada y una salida por turno ----
+                if (tipo == ENTRADA && esHoy(d.getTimestamp("ultimoRegistro.$clave$tipo"))) {
+                    return bloquear("Entrada ya registrada", "Ya registró su entrada de este turno.", guardar = false)
+                }
+                if (tipo == SALIDA && esHoy(d.getTimestamp("ultimoRegistro.$clave$tipo"))) {
+                    return bloquear("Salida ya registrada", "Ya registró su salida de este turno.", guardar = false)
+                }
+
+                if (tipo == ENTRADA) {
+                    // No se puede entrar antes de que empiece su turno
+                    if (entradaSesion.isNotBlank() && horaAhora < entradaSesion) {
+                        return bloquear("Aún no es su turno", "Su turno${if (enRecursa) " de recursa" else ""} empieza a las $entradaSesion.")
+                    }
+                    val vence = d.getTimestamp("vigenciaHasta")?.toDate()
+                    if (vence != null && vence.before(ahora)) {
+                        return bloquear("Vigencia vencida", "Su vigencia venció. Debe acudir a Control Escolar para renovarla.")
+                    }
+                    if (d.getBoolean("pagado") == false || d.getBoolean("activoPorPago") == false) {
+                        return bloquear("Pago pendiente", "Su entrada está deshabilitada por pagos. Debe acudir a Control Escolar.")
+                    }
+                    if (d.getBoolean("activoPorSalud") == false) {
+                        return bloquear("Restricción de salud", "Su entrada está deshabilitada por salud. Debe acudir a Enfermería.")
+                    }
+                }
+
+                if (tipo == SALIDA) {
+                    salidaAutorizada(d, periodo, grupoSesion, false, { autorizada, conPase ->
+                        if (autorizada) registrar(conPase)
+                        else bloquear(
+                            "Salida sin autorización",
+                            "No hay salida de grupo ni pase de salud de hoy${if (enRecursa) " para su grupo de recursa" else ""}. Debe autorizarlo su profesor o Enfermería."
+                        )
+                    }, error)
+                } else {
+                    registrar()
+                }
+            }
+
             if (d.getBoolean("activo") == false) {
                 return@buscarAlumno bloquear("Alumno inactivo", "El alumno está dado de baja o suspendido.")
             }
-            // Una sola entrada y una sola salida por día
-            if (tipo == ENTRADA && esHoy(d.getTimestamp("ultimoRegistro.entrada"))) {
-                return@buscarAlumno bloquear(
-                    "Entrada ya registrada", "Ya registró su entrada hoy. Solo se permite una entrada por día.", guardar = false
-                )
-            }
-            if (tipo == SALIDA && esHoy(d.getTimestamp("ultimoRegistro.salida"))) {
-                return@buscarAlumno bloquear(
-                    "Salida ya registrada", "Ya registró su salida hoy. Solo se permite una salida por día.", guardar = false
-                )
-            }
-
-            // Contraturno entra desde su hora de entrada y sale desde su hora de salida
-            val ct = d.get("contraturno") as? Map<*, *>
-            val esContraturno = ct?.get("activo") == true
-            val ctEntrada = ct?.get("entrada") as? String
-            val ctSalida = ct?.get("salida") as? String
-            val horaAhora = SimpleDateFormat("HH:mm", Locale.US).format(ahora)
-
-            if (tipo == ENTRADA) {
-                if (esContraturno && ctEntrada != null && horaAhora < ctEntrada) {
-                    return@buscarAlumno bloquear("Aún no es su hora", "Alumno de contraturno: puede entrar a partir de las $ctEntrada.")
-                }
-                val vence = d.getTimestamp("vigenciaHasta")?.toDate()
-                if (vence != null && vence.before(ahora)) {
-                    return@buscarAlumno bloquear("Vigencia vencida", "Su vigencia venció. Debe acudir a Control Escolar para renovarla.")
-                }
-                if (d.getBoolean("pagado") == false || d.getBoolean("activoPorPago") == false) {
-                    return@buscarAlumno bloquear("Pago pendiente", "Su entrada está deshabilitada por pagos. Debe acudir a Control Escolar.")
-                }
-                if (d.getBoolean("activoPorSalud") == false) {
-                    return@buscarAlumno bloquear("Restricción de salud", "Su entrada está deshabilitada por salud. Debe acudir a Enfermería.")
-                }
-            }
-
-            if (tipo == SALIDA) {
-                // Contraturno
-                if (esContraturno && ctSalida != null && horaAhora >= ctSalida) return@buscarAlumno registrar(false)
-                salidaAutorizada(d, periodo, grupoId, { autorizada, conPase ->
-                    if (autorizada) registrar(conPase)
-                    else bloquear(
-                        "Salida sin autorización",
-                        "No hay salida de grupo ni pase de salud de hoy. Debe autorizarlo su profesor o Enfermería."
-                    )
-                }, error)
-            } else {
-                registrar()
+            db.collection("horarios").document(grupoId).get().addOnCompleteListener { t ->
+                val h = if (t.isSuccessful) t.result else null
+                procesar(h?.getString("entrada").orEmpty(), h?.getString("salida").orEmpty())
             }
         }, error)
     }
@@ -354,7 +391,7 @@ object RepoPrefecto {
                     .filter { esHoy(it.getTimestamp("fecha") ?: it.getTimestamp("creadoEn")) }
                     .mapTo(todas) {
                         SalidaAutorizada(
-                            "Salida de grupo",
+                            it.getString("alumnoNombre") ?: "Salida de grupo",
                             it.getString("grupoId").orEmpty(),
                             it.getString("motivo").orEmpty(),
                             (it.getTimestamp("fecha") ?: it.getTimestamp("creadoEn"))?.toDate() ?: Date()

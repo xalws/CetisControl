@@ -26,6 +26,8 @@ import com.cetisasiste.data.SesionPrefecto
 import com.cetisasiste.data.SesionProfesor
 import com.cetisasiste.ui.BoletinFragment
 import com.cetisasiste.ui.CambiarContrasenaFragment
+import com.cetisasiste.ui.FotoPerfilFragment
+import com.cetisasiste.data.FotoRepo
 import com.cetisasiste.ui.CredencialFragment
 import com.cetisasiste.ui.HorarioFragment
 import com.cetisasiste.ui.InicioFragment
@@ -87,7 +89,6 @@ class Main : AppCompatActivity() {
         drawer.closeDrawers()
     }
 
-    // Pantalla "hija" desde el menú: deja el inicio abajo para que su flecha de regreso funcione
     private fun irSobreInicio(inicio: Fragment, f: Fragment) {
         irRaiz(inicio)
         ir(f)
@@ -109,12 +110,15 @@ class Main : AppCompatActivity() {
             Repo.Roles.ALUMNO -> exigirCambioDeContrasena {
                 Repo.cargarAlumno(
                     ok = { alumno ->
-                        Sesion.alumno = alumno
-                        findViewById<TextView>(R.id.txt_nombre).text = alumno.nombre
-                        findViewById<TextView>(R.id.txt_rol).text = alumno.rol
-                        armarOpciones(rol)
-                        drawer.setDrawerLockMode(DrawerLayout.LOCK_MODE_UNLOCKED)
-                        irRaiz(InicioFragment())
+                        // Primer ingreso: sin foto no se pasa de aquí
+                        exigirFoto(alumno.id) {
+                            Sesion.alumno = alumno
+                            findViewById<TextView>(R.id.txt_nombre).text = alumno.nombre
+                            findViewById<TextView>(R.id.txt_rol).text = alumno.rol
+                            armarOpciones(rol)
+                            drawer.setDrawerLockMode(DrawerLayout.LOCK_MODE_UNLOCKED)
+                            irRaiz(InicioFragment())
+                        }
                     },
                     error = ::fallarSesion
                 )
@@ -160,15 +164,33 @@ class Main : AppCompatActivity() {
                 if (d.getBoolean("debeCambiarContrasena") == true) {
                     drawer.setDrawerLockMode(DrawerLayout.LOCK_MODE_LOCKED_CLOSED)
                     irRaiz(CambiarContrasenaFragment().apply {
-                        arguments = Bundle().apply { putBoolean(CambiarContrasenaFragment.
-                        OBLIGATORIO, true) }
+                        arguments = Bundle().apply { putBoolean(CambiarContrasenaFragment.OBLIGATORIO, true) }
                     })
                 } else seguir()
             }
             .addOnFailureListener { seguir() }
     }
 
+    private fun exigirFoto(noControl: String, seguir: () -> Unit) {
+        FotoRepo.existe(noControl) { existe ->
+            when (existe) {
+                false -> {
+                    drawer.setDrawerLockMode(DrawerLayout.LOCK_MODE_LOCKED_CLOSED)
+                    irRaiz(FotoPerfilFragment().apply {
+                        arguments = Bundle().apply { putString(FotoPerfilFragment.NO_CONTROL, noControl) }
+                    })
+                }
+                null -> {
+                    Toast.makeText(this, "No se pudo revisar tu foto ", Toast.LENGTH_LONG).show()
+                    seguir()
+                }
+                else -> seguir()
+            }
+        }
+    }
+
     private fun limpiarSesion() {
+        FotoRepo.limpiarMemoria()
         Sesion.alumno = null
         SesionPrefecto.personal = null
         SesionPrefecto.resultado = null
@@ -255,6 +277,7 @@ class Main : AppCompatActivity() {
             drawer.closeDrawers(); confirmarCerrarSesion()
         }
     }
+
 
     fun confirmarCerrarSesion() {
         val v = layoutInflater.inflate(R.layout.alumno_dialogo_cerrar_sesion, null)

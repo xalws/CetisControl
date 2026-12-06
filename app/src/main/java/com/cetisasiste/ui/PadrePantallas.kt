@@ -31,7 +31,6 @@ private val fmtDiaPadre = SimpleDateFormat("EEEE d 'de' MMMM", Locale("es", "MX"
 
 private fun grupoCorto(g: String) = g.substringAfter("_")
 
-// Pide No. de control y código para vincular otro hijo a la cuenta
 private fun Fragment.dialogoVincularHijo(alCompletar: () -> Unit) {
     val ctx = requireContext()
     val caja = LinearLayout(ctx).apply {
@@ -79,7 +78,7 @@ private fun Fragment.dialogoVincularHijo(alCompletar: () -> Unit) {
     d.show()
 }
 
-// ---------- Crear cuenta ----------
+// ---------- Crear cuenta (se abre desde el login) ----------
 
 class RegistroPadreFragment : Fragment(R.layout.padre_registro) {
     override fun onViewCreated(v: View, s: Bundle?) {
@@ -158,6 +157,8 @@ class PadreInicioFragment : Fragment(R.layout.padre_inicio) {
             val a = SesionPadre.actual?.alumno ?: return
             v.findViewById<TextView>(R.id.txt_nombre).text = if (varios) "${a.nombre}  ⇄" else a.nombre
             estado.text = "Alumno"
+            v.findViewById<ImageView>(R.id.img_foto).setImageResource(R.drawable.img_avatar_64)
+            pintarFoto(a.noControl, v.findViewById(R.id.img_foto))
             v.findViewById<TextView>(R.id.txt_grupo).text = "Grupo ${grupoCorto(a.grupo)} · Vigencia: ${a.vigencia}"
             // Dónde está el alumno ahora (lo escribe el prefecto al escanear)
             RepoPadre.ubicacion(a.id) { u ->
@@ -193,6 +194,9 @@ class PadreInicioFragment : Fragment(R.layout.padre_inicio) {
         v.findViewById<View>(R.id.card_credencial).setOnClickListener { main.ir(CredencialFragment()) }
         v.findViewById<View>(R.id.card_entradas).setOnClickListener { main.ir(PadreEntradasFragment()) }
         v.findViewById<View>(R.id.card_horario).setOnClickListener { main.ir(HorarioFragment()) }
+
+        // Campana: ic_bell_badge si hay avisos de cualquiera de sus hijos sin ver
+        vigilarCampana(v) { avisar -> RepoPadre.notificaciones { avisar(it.hayNuevas(requireContext())) } }
 
         // Banner con el anuncio más reciente
         val banner = v.findViewById<View>(R.id.banner_importante)
@@ -326,7 +330,10 @@ class PadreNotificacionesFragment : Fragment(R.layout.comun_notificaciones) {
                     else -> R.drawable.ic_bell
                 }
             )
-            item.setOnClickListener { dialogoNotificacion(n) { recargar() } }
+            item.setOnClickListener {
+                if (!n.leida) RepoPadre.marcarLeidas(listOf(n.id)) { }
+                dialogoNotificacion(n, alVolver = { recargar() }) { recargar() }
+            }
             padre.addView(item)
         }
 
@@ -335,18 +342,35 @@ class PadreNotificacionesFragment : Fragment(R.layout.comun_notificaciones) {
                 if (!isAdded) return@notificaciones
                 val lista = todas.sinCerradas(requireContext())
                 actuales = lista
+                // Al entrar a ver los avisos, la campana vuelve a ic_bell
+                Descartados.agregarVarias(requireContext(), "visto", lista.map { it.id })
+                v.findViewById<TextView>(R.id.txt_seccion_nuevas).text = "Sin leer"
                 listaHoy.removeAllViews(); listaAnt.removeAllViews()
                 val (nuevas, leidas) = lista.partition { !it.leida }
                 nuevas.forEach { pintar(it, listaHoy, !esHoy(it.fecha)) }
                 leidas.forEach { pintar(it, listaAnt, !esHoy(it.fecha)) }
                 vacio.visibility = if (nuevas.isEmpty()) View.VISIBLE else View.GONE
                 tituloAnt.visibility = if (leidas.isEmpty()) View.GONE else View.VISIBLE
+                // "Marcar todo como leído" solo tiene sentido si hay algo sin leer
+                v.findViewById<View>(R.id.txt_marcar_leidas).visibility =
+                    if (nuevas.isEmpty()) View.GONE else View.VISIBLE
             }
         }
 
-        v.findViewById<View>(R.id.txt_marcar_leidas).setOnClickListener {
+        val marcarTodo = v.findViewById<View>(R.id.txt_marcar_leidas)
+        marcarTodo.setOnClickListener {
             val ids = actuales.filter { !it.leida }.map { it.id }
-            if (ids.isNotEmpty()) RepoPadre.marcarLeidas(ids) { if (isAdded) cargar() }
+            if (ids.isEmpty()) {
+                Toast.makeText(requireContext(), "No hay avisos sin leer.", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            marcarTodo.isEnabled = false
+            RepoPadre.marcarLeidas(ids) { bien ->
+                if (!isAdded) return@marcarLeidas
+                marcarTodo.isEnabled = true
+                if (!bien) Toast.makeText(requireContext(), "No se pudieron marcar como leídos.", Toast.LENGTH_SHORT).show()
+                cargar()
+            }
         }
         recargar = ::cargar
         cargar()
@@ -386,7 +410,7 @@ class PadrePerfilFragment : Fragment(R.layout.padre_perfil) {
             }
         }
 
-        // Fila "Vincular otro alumno"
+        // Fila "Vincular otro alumno" (se agrega por código junto a la opción de contraseña)
         val ancla = v.findViewById<View>(R.id.opcion_contrasena)
         (ancla.parent as? ViewGroup)?.let { cont ->
             val fila = LayoutInflater.from(requireContext()).inflate(R.layout.comun_item_lista, cont, false)

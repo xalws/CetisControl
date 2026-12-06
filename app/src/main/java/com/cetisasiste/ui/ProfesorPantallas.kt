@@ -3,6 +3,8 @@ package com.cetisasiste.ui
 import android.app.AlertDialog
 import android.content.res.ColorStateList
 import android.os.Bundle
+import android.text.InputType
+import android.widget.Toast
 import android.view.LayoutInflater
 import android.view.View
 import android.widget.Button
@@ -39,7 +41,6 @@ private fun Fragment.filaLista(
     padre.addView(item)
 }
 
-/** Pinta el chip "Activo / Inactivo…" (punto + texto) con verde o rojo */
 private fun Fragment.pintarEstado(punto: View, texto: TextView, a: AlumnoGrupo) {
     val color = ContextCompat.getColor(
         requireContext(), if (a.activo) R.color.cetis_status_success else R.color.cetis_status_danger
@@ -57,8 +58,13 @@ private fun iniciales(nombre: String) =
 class ProfesorInicioFragment : Fragment(R.layout.profesor_inicio) {
     override fun onViewCreated(v: View, s: Bundle?) {
         conectarBarra(v)
-        // La campana del profesor lleva a su boletín (avisos de la escuela)
+        // La campana del profesor lleva a su boletín
         v.findViewById<View>(R.id.btn_notificaciones).setOnClickListener { main.ir(ProfesorBoletinFragment()) }
+        vigilarCampana(v) { avisar ->
+            RepoProfesor.anuncios { l ->
+                avisar(l.sinCerrados(requireContext()).any { !Descartados.esta(requireContext(), "visto", it.clave()) })
+            }
+        }
 
         val p = SesionProfesor.profesor
         v.findViewById<TextView>(R.id.txt_nombre).text = p?.nombre.orEmpty()
@@ -123,7 +129,8 @@ class ProfesorGrupoFragment : Fragment(R.layout.profesor_grupo) {
                     .inflate(R.layout.profesor_item_alumno, lista, false)
                 item.findViewById<TextView>(R.id.txt_iniciales).text = iniciales(a.nombre)
                 item.findViewById<TextView>(R.id.txt_nombre).text = a.nombre
-                item.findViewById<TextView>(R.id.txt_detalle).text = a.noControl
+                item.findViewById<TextView>(R.id.txt_detalle).text =
+                    if (a.recursa) "${a.noControl} · Recursa" else a.noControl
                 pintarEstado(item.findViewById(R.id.punto_estado), item.findViewById(R.id.txt_estado), a)
                 item.setOnClickListener {
                     SesionProfesor.alumno = a
@@ -145,6 +152,7 @@ class ProfesorAlumnoFragment : Fragment(R.layout.profesor_alumno) {
     override fun onViewCreated(v: View, s: Bundle?) {
         conectarBarra(v)
         val a = SesionProfesor.alumno ?: return
+        pintarFoto(a.noControl, v.findViewById(R.id.img_foto))
         v.findViewById<TextView>(R.id.txt_nombre).text = a.nombre
         v.findViewById<TextView>(R.id.txt_rol_grupo).text = "Alumno · Grupo ${a.grupo}"
         v.findViewById<TextView>(R.id.txt_no_control).text = a.noControl
@@ -154,6 +162,58 @@ class ProfesorAlumnoFragment : Fragment(R.layout.profesor_alumno) {
 
         v.findViewById<View>(R.id.opcion_cambiar_estatus).setOnClickListener {
             main.ir(ProfesorCambiarEstatusFragment())
+        }
+
+        // Salida individual
+        val opcionSalida = v.findViewById<View>(R.id.opcion_dar_salida_alumno)
+        val txtSalida = v.findViewById<TextView>(R.id.txt_opcion_salida_alumno)
+        RepoProfesor.salidaAlumnoHoy(a) { s ->
+            if (!isAdded || s == null) return@salidaAlumnoHoy
+            txtSalida.text = "Salida autorizada hoy a las ${fmtHoraProf.format(s.hora)}"
+            opcionSalida.isEnabled = false
+            opcionSalida.alpha = 0.6f
+        }
+        opcionSalida.setOnClickListener {
+            val ctx = requireContext()
+            val motivo = EditText(ctx).apply {
+                hint = "Motivo de la salida (obligatorio)"
+                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                maxLines = 4
+            }
+            val caja = LinearLayout(ctx).apply {
+                val m = (20 * resources.displayMetrics.density).toInt()
+                setPadding(m, m / 2, m, 0)
+                addView(motivo)
+            }
+            val dlg = AlertDialog.Builder(ctx)
+                .setTitle("Dar salida a ${a.nombre}")
+                .setMessage("El prefecto lo dejará salir una vez hoy y se avisará a su familia.")
+                .setView(caja)
+                .setPositiveButton("Dar salida", null)
+                .setNegativeButton("Cancelar", null)
+                .create()
+            dlg.setOnShowListener {
+                dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener { b ->
+                    val texto = motivo.text.toString().trim()
+                    if (texto.length < 5) {
+                        motivo.error = "Escribe el motivo (mínimo 5 letras)"
+                        return@setOnClickListener
+                    }
+                    b.isEnabled = false
+                    RepoProfesor.darSalidaAlumno(a, texto.take(200), ok = {
+                        dlg.dismiss()
+                        if (!isAdded) return@darSalidaAlumno
+                        txtSalida.text = "Salida autorizada hoy a las ${fmtHoraProf.format(Date())}"
+                        opcionSalida.isEnabled = false
+                        opcionSalida.alpha = 0.6f
+                        Toast.makeText(ctx, "Salida autorizada.", Toast.LENGTH_SHORT).show()
+                    }, error = { msg ->
+                        b.isEnabled = true
+                        if (isAdded) Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show()
+                    })
+                }
+            }
+            dlg.show()
         }
 
         val lista = v.findViewById<LinearLayout>(R.id.lista_estatus)
@@ -173,7 +233,7 @@ class ProfesorAlumnoFragment : Fragment(R.layout.profesor_alumno) {
     }
 }
 
-// ---------- Cambiar estatus ----------
+// ---------- Cambiar estatus (falta, reporte, llamada de atención, castigo) ----------
 
 class ProfesorCambiarEstatusFragment : Fragment(R.layout.profesor_cambiar_estatus) {
     private var tipo: String? = null
@@ -278,9 +338,18 @@ class ProfesorDarSalidaFragment : Fragment(R.layout.profesor_dar_salida) {
             horario.text = u?.horario ?: "—"
             RepoProfesor.salidaDeHoy(grupoId) { salida ->
                 if (!isAdded) return@salidaDeHoy
+                val yo = SesionProfesor.profesor?.id.orEmpty()
+                val ahora = SimpleDateFormat("HH:mm", Locale.US).format(Date())
                 if (salida != null) yaDada(salida.hora, salida.profesor)
                 else if (u == null) {
                     mensaje.text = "Este grupo no tiene clases hoy."
+                    mensaje.visibility = View.VISIBLE
+                } else if (u.profesorId != yo) {
+                    // Solo el profesor de la última clase del día libera al grupo
+                    mensaje.text = "Solo el profesor de la última clase del día (${u.profesorNombre.ifBlank { "otro profesor" }}) puede dar la salida al grupo."
+                    mensaje.visibility = View.VISIBLE
+                } else if (u.inicio.isNotBlank() && ahora < u.inicio) {
+                    mensaje.text = "Podrás dar la salida cuando empiece tu clase (${u.inicio})."
                     mensaje.visibility = View.VISIBLE
                 } else boton.isEnabled = true
             }
@@ -309,7 +378,7 @@ class ProfesorDarSalidaFragment : Fragment(R.layout.profesor_dar_salida) {
     }
 }
 
-// ---------- Horario del grupo ----------
+// ---------- Horario del grupo (reutiliza la pantalla de horario del alumno) ----------
 
 class ProfesorHorarioFragment : Fragment(R.layout.alumno_horario) {
     private val dias = listOf("Lunes", "Martes", "Miércoles", "Jueves", "Viernes")
@@ -360,6 +429,12 @@ class ProfesorBoletinFragment : Fragment(R.layout.profesor_boletin) {
             vacio.visibility = if (visibles.isEmpty()) View.VISIBLE else View.GONE
         }
         lista.setOnItemClickListener { _, _, i, _ -> dialogoAnuncio(adapter.getItem(i)) { mostrar() } }
-        RepoProfesor.anuncios { if (isAdded) { todos = it; mostrar() } }
+        RepoProfesor.anuncios {
+            if (!isAdded) return@anuncios
+            todos = it
+            // Al entrar al boletín, la campana vuelve a ic_bell
+            Descartados.agregarVarias(requireContext(), "visto", it.map { a -> a.clave() })
+            mostrar()
+        }
     }
 }

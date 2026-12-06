@@ -17,7 +17,11 @@ data class Alumno(
     val noControl: String,
     val correo: String,
     val vigencia: String,
-    val rol: String = "Alumno"
+    val rol: String = "Alumno",
+    val grupoId: String = "",
+    val grupoRecursa: String = "",
+    val grupoRecursaId: String = "",
+    val recursaMateria: String = ""
 )
 
 data class Clase(
@@ -39,7 +43,6 @@ data class Notificacion(
     val tipo: String = ""
 )
 
-// Sesion del usuario
 object Sesion {
     var alumno: Alumno? = null
 }
@@ -48,7 +51,6 @@ object Repo {
     private val db get() = FirebaseFirestore.getInstance()
     val auth get() = FirebaseAuth.getInstance()
 
-    // Vigencia para mostrar usa la fecha real y avisa si ya venció
     fun vigenciaDe(d: DocumentSnapshot): String {
         val hasta = d.getTimestamp("vigenciaHasta")?.toDate()
             ?: return d.getString("vigencia").orEmpty().ifBlank { "Sin vigencia registrada" }
@@ -116,29 +118,39 @@ object Repo {
                         grupo = d.getString("grupo").orEmpty(),
                         noControl = d.getString("noControl").orEmpty(),
                         correo = correo,
-                        vigencia = vigenciaDe(d)
+                        vigencia = vigenciaDe(d),
+                        grupoId = d.getString("grupoId").orEmpty(),
+                        grupoRecursa = d.getString("grupoRecursa").orEmpty(),
+                        grupoRecursaId = d.getString("grupoRecursaId").orEmpty(),
+                        recursaMateria = d.getString("recursaMateria").orEmpty()
                     )
                 )
             }
             .addOnFailureListener { error(it.localizedMessage ?: "Error de red") }
     }
 
+    fun horario(grupo: String, dia: Int, grupoId: String = "", cb: (List<Clase>) -> Unit) {
+        // La web guarda el horario como "{periodo}_{grupo}"; los antiguos solo como "{grupo}"
+        val ids = listOf(grupoId, "${RepoPrefecto.periodoPorFecha()}_$grupo", grupo)
+            .filter { it.isNotBlank() }.distinct()
+
+        fun probar(i: Int) {
+            db.collection("horarios").document(ids[i]).get()
+                .addOnSuccessListener { d ->
+                    if (!d.exists() && i + 1 < ids.size) probar(i + 1) else mostrar(d, dia, cb)
+                }
+                .addOnFailureListener { if (i + 1 < ids.size) probar(i + 1) else cb(emptyList()) }
+        }
+        probar(0)
+    }
+
     @Suppress("UNCHECKED_CAST")
-    fun horario(grupo: String, dia: Int, cb: (List<Clase>) -> Unit) {
-        db.collection("horarios").document(grupo).get()
-            .addOnSuccessListener { d ->
-                val bloques = d.get("bloques") as? List<Map<String, Any>> ?: emptyList()
-                cb(bloques
-                    .filter { (it["dia"] as? Number)?.toInt() == dia }
-                    .sortedBy { it["inicio"] as? String }
-                    .map {
-                        Clase(
-                            it["materia"] as? String ?: "",
-                            "${it["inicio"]} - ${it["fin"]}"
-                        )
-                    })
-            }
-            .addOnFailureListener { cb(emptyList()) }
+    private fun mostrar(d: com.google.firebase.firestore.DocumentSnapshot, dia: Int, cb: (List<Clase>) -> Unit) {
+        val bloques = d.get("bloques") as? List<Map<String, Any>> ?: emptyList()
+        cb(bloques
+            .filter { (it["dia"] as? Number)?.toInt() == dia }
+            .sortedBy { it["inicio"] as? String }
+            .map { Clase(it["materia"] as? String ?: "", "${it["inicio"]} - ${it["fin"]}") })
     }
 
     fun anuncios(cb: (List<Anuncio>) -> Unit) {
@@ -195,7 +207,6 @@ object Repo {
         batch.commit()
     }
 
-    // Avisa a todo un grupo
     fun notificarGrupo(grupo: String?, tipo: String, titulo: String, texto: String) {
         val q = if (grupo == null) db.collection("alumnos")
         else db.collection("alumnos").whereEqualTo("grupo", grupo)

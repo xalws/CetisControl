@@ -25,6 +25,7 @@ class InicioFragment : Fragment(R.layout.alumno_inicio) {
         conectarBarra(v)
         val a = Sesion.alumno ?: return
         v.findViewById<TextView>(R.id.txt_nombre).text = a.nombre
+        pintarFoto(a.id, v.findViewById(R.id.img_foto))
         v.findViewById<TextView>(R.id.txt_rol).text = a.rol
         v.findViewById<TextView>(R.id.txt_grupo).text = "Grupo ${a.grupo} · Vigencia: ${a.vigencia}"
 
@@ -33,6 +34,8 @@ class InicioFragment : Fragment(R.layout.alumno_inicio) {
         v.findViewById<View>(R.id.card_credencial).setOnClickListener { main.ir(CredencialFragment()) }
         v.findViewById<View>(R.id.card_horario).setOnClickListener { main.ir(HorarioFragment()) }
         v.findViewById<View>(R.id.card_boletin).setOnClickListener { main.ir(BoletinFragment()) }
+
+        vigilarCampana(v) { avisar -> Repo.notificaciones(a.id) { avisar(it.hayNuevas(requireContext())) } }
     }
 }
 
@@ -67,7 +70,10 @@ class NotificacionesFragment : Fragment(R.layout.comun_notificaciones) {
             item.findViewById<View>(R.id.img_sin_leer).visibility =
                 if (n.leida) View.GONE else View.VISIBLE
             item.findViewById<ImageView>(R.id.img_icono).setImageResource(R.drawable.ic_log_in)
-            item.setOnClickListener { dialogoNotificacion(n) { recargar() } }
+            item.setOnClickListener {
+                if (!n.leida) Repo.marcarLeidas(listOf(n.id)) { }
+                dialogoNotificacion(n, alVolver = { recargar() }) { recargar() }
+            }
             padre.addView(item)
         }
 
@@ -76,12 +82,17 @@ class NotificacionesFragment : Fragment(R.layout.comun_notificaciones) {
                 if (!isAdded) return@notificaciones
                 val lista = todas.sinCerradas(requireContext())
                 actuales = lista
+                // Al entrar a ver las notificaciones, la campana vuelve a ic_bell
+                Descartados.agregarVarias(requireContext(), "visto", lista.map { it.id })
+                v.findViewById<TextView>(R.id.txt_seccion_nuevas).text = "Sin leer"
                 listaHoy.removeAllViews(); listaAnt.removeAllViews()
                 val (nuevas, leidas) = lista.partition { !it.leida }
                 nuevas.forEach { pintar(it, listaHoy, !esHoy(it.fecha)) }
                 leidas.forEach { pintar(it, listaAnt, !esHoy(it.fecha)) }
                 vacio.visibility = if (nuevas.isEmpty()) View.VISIBLE else View.GONE
                 tituloAnt.visibility = if (leidas.isEmpty()) View.GONE else View.VISIBLE
+                v.findViewById<View>(R.id.txt_marcar_leidas).visibility =
+                    if (nuevas.isEmpty()) View.GONE else View.VISIBLE
             }
         }
 
@@ -99,6 +110,7 @@ class PerfilFragment : Fragment(R.layout.alumno_perfil) {
         conectarBarra(v)
         val a = Sesion.alumno ?: return
         v.findViewById<TextView>(R.id.txt_nombre).text = a.nombre
+        pintarFoto(a.id, v.findViewById(R.id.img_foto))
         v.findViewById<TextView>(R.id.txt_rol_grupo).text = "${a.rol} · Grupo ${a.grupo}\nVigencia: ${a.vigencia}"
         v.findViewById<TextView>(R.id.txt_no_control).text = a.noControl
         v.findViewById<TextView>(R.id.txt_grupo).text = a.grupo
@@ -152,7 +164,18 @@ class HorarioFragment : Fragment(R.layout.alumno_horario) {
                     if (activo) R.color.cetis_text_on_brand else R.color.cetis_brand_900))
             }
             encabezado.text = "Grupo ${a.grupo} · ${dias[i]}"
-            Repo.horario(a.grupo, i + 1) { if (isAdded) adapter.set(it) }
+            Repo.horario(a.grupo, i + 1, a.grupoId) { base ->
+                if (!isAdded) return@horario
+                if (a.grupoRecursaId.isBlank()) return@horario adapter.set(base)
+                // Si recursa, también ve su materia del grupo donde recursa
+                Repo.horario(a.grupoRecursa, i + 1, a.grupoRecursaId) { extra ->
+                    if (!isAdded) return@horario
+                    // Del grupo donde recursa solo se muestra la materia que recursa
+                    val marcadas = extra.filter { it.materia == a.recursaMateria || a.recursaMateria.isBlank() }
+                        .map { it.copy(materia = "${it.materia} (recursa · ${a.grupoRecursa})") }
+                    adapter.set((base + marcadas).sortedBy { it.horario })
+                }
+            }
         }
         chips.forEachIndexed { i, c -> c.setOnClickListener { seleccionar(i) } }
 
@@ -172,7 +195,7 @@ class BoletinFragment : Fragment(R.layout.alumno_boletin) {
         lista.setOnItemClickListener { _, _, i, _ ->
             dialogoAnuncio(adapter.getItem(i)) { mostrar() }
         }
-        // Anuncios y fechas del calendario que empiezan en una semana o menos
+        // Anuncios + fechas del calendario que empiezan en una semana o menos
         RepoCalendario.anunciosAlumno { if (isAdded) { todos = it; mostrar() } }
     }
 }
